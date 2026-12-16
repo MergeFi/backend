@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { GithubWebhooksService } from './github-webhooks.service';
 
@@ -23,6 +24,7 @@ export class GithubWebhooksController {
   constructor(private readonly webhooksService: GithubWebhooksService) {}
 
   @Post()
+  @SkipThrottle()
   @HttpCode(202)
   async handle(
     @Req() req: RawBodyRequest,
