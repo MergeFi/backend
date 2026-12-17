@@ -45,9 +45,13 @@ export class FundBountyDto {
 export class BountiesController {
   constructor(private readonly bountiesService: BountiesService) {}
 
-  @ApiOperation({ summary: 'Create a bounty' })
+  @ApiOperation({
+    summary: 'Create a bounty',
+    description: 'Rate-limited to 1 request/second.',
+  })
   @ApiBearerAuth()
   @ApiStandardErrorResponses()
+  @Throttle({ short: { limit: 1, ttl: 1000 } })
   @Idempotent('bounty.create')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SPONSOR, UserRole.MAINTAINER)
