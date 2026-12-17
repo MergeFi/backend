@@ -320,6 +320,19 @@ export class UsersService {
     return toPublicUser(await this.userRepo.save(user));
   }
 
+  /**
+   * Soft-deletes an account (#995). The row is kept, `deactivatedAt` is set, and
+   * tokenVersion is bumped so every outstanding JWT is revoked.
+   */
+  async deactivate(userId: string): Promise<PublicUserDto> {
+    const user = await this.findOneRaw(userId);
+    if (!user.deactivatedAt) {
+      user.deactivatedAt = new Date();
+    }
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+    return toPublicUser(await this.userRepo.save(user));
+  }
+
   async list(options: ListUsersOptions = {}): Promise<PublicUserDto[]> {
     const page = Math.max(options.page ?? 1, 1);
     const limit = Math.min(
