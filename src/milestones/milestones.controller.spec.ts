@@ -68,10 +68,22 @@ describe('MilestonesController', () => {
   });
 
   describe('list', () => {
-    it('calls milestonesService.list', async () => {
+    it('calls milestonesService.list with default pagination when no query params', async () => {
       await controller.list();
 
-      expect(milestonesService.list).toHaveBeenCalled();
+      expect(milestonesService.list).toHaveBeenCalledWith({
+        page: undefined,
+        limit: undefined,
+      });
+    });
+
+    it('forwards parsed page and limit query parameters (#968)', async () => {
+      await controller.list('2', '10');
+
+      expect(milestonesService.list).toHaveBeenCalledWith({
+        page: 2,
+        limit: 10,
+      });
     });
   });
 

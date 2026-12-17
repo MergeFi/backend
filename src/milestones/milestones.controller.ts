@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -12,11 +13,16 @@ import {
   ApiBearerAuth,
   ApiOperation,
   ApiProperty,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { IsOptional, IsUUID } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
-import { MilestonesService } from './milestones.service';
+import {
+  MILESTONES_DEFAULT_PAGE_SIZE,
+  MILESTONES_MAX_PAGE_SIZE,
+  MilestonesService,
+} from './milestones.service';
 import { CreateMilestoneDto } from './dto/create-milestone.dto';
 import { Idempotent } from '../common/idempotency/idempotent.decorator';
 import { IsStellarAddress } from '../common/validators/stellar-address.validator';
@@ -69,10 +75,23 @@ export class MilestonesController {
   }
 
   @ApiOperation({ summary: 'List milestones' })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    description: '1-based page number (default 1)',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: `Page size (default ${MILESTONES_DEFAULT_PAGE_SIZE}, max ${MILESTONES_MAX_PAGE_SIZE})`,
+  })
   @Throttle({ long: { limit: 1000, ttl: 3600000 } })
   @Get()
-  list() {
-    return this.milestonesService.list();
+  list(@Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.milestonesService.list({
+      page: parseOptionalInt(page),
+      limit: parseOptionalInt(limit),
+    });
   }
 
   @ApiOperation({ summary: 'Get a milestone by id' })
@@ -159,4 +178,10 @@ export class MilestonesController {
     const userId = (req.user as any)?.userId;
     return this.milestonesService.close(id, userId);
   }
+}
+
+function parseOptionalInt(value?: string): number | undefined {
+  if (value === undefined || value === '') return undefined;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }

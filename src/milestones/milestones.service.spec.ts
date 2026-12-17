@@ -25,6 +25,7 @@ function makeMgr(locked?: { budget: string; distributed: string; issues: Array<{
 describe('MilestonesService', () => {
   let service: MilestonesService;
   let milestoneRepo: {
+    find: jest.Mock;
     findOne: jest.Mock;
     save: jest.Mock;
     update: jest.Mock;
@@ -43,6 +44,7 @@ describe('MilestonesService', () => {
 
   beforeEach(async () => {
     milestoneRepo = {
+      find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn(),
       save: jest.fn((m: Partial<Milestone>) => Promise.resolve(m)),
       update: jest.fn(),
@@ -505,6 +507,30 @@ describe('MilestonesService', () => {
       await expect(service.allocateBudget('m1')).rejects.toBeInstanceOf(
         NotImplementedException,
       );
+    });
+  });
+
+  describe('list (#968)', () => {
+    it('applies default pagination (page 1, limit 20)', async () => {
+      await service.list();
+
+      expect(milestoneRepo.find).toHaveBeenCalledWith({
+        relations: { repository: true, issues: true },
+        order: { createdAt: 'DESC' },
+        take: 20,
+        skip: 0,
+      });
+    });
+
+    it('caps page size at 100 and computes skip from page', async () => {
+      await service.list({ page: 3, limit: 500 });
+
+      expect(milestoneRepo.find).toHaveBeenCalledWith({
+        relations: { repository: true, issues: true },
+        order: { createdAt: 'DESC' },
+        take: 100,
+        skip: 200,
+      });
     });
   });
 });
