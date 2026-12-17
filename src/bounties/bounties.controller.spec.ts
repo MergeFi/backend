@@ -207,4 +207,19 @@ describe('BountiesController', () => {
       expect(errors.length).toBeGreaterThan(0);
     });
   });
+
+  describe('create throttling (#954)', () => {
+    it('configures short-window rate limiting on create()', () => {
+      const limit = Reflect.getMetadata(
+        'THROTTLER:LIMITshort',
+        BountiesController.prototype.create,
+      );
+      const ttl = Reflect.getMetadata(
+        'THROTTLER:TTLshort',
+        BountiesController.prototype.create,
+      );
+      expect(limit).toBe(1);
+      expect(ttl).toBe(1000);
+    });
+  });
 });

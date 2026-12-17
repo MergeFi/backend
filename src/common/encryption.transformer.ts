@@ -25,7 +25,14 @@ function encryptionKey(): Buffer {
   return cachedKey;
 }
 
+const LEGACY_PLAINTEXT_TOKEN_RE = /^(gh[opusr]_|github_pat_)[A-Za-z0-9_]+$/;
+const HEX_IV_RE = /^[0-9a-fA-F]{24}$/;
+const HEX_TAG_RE = /^[0-9a-fA-F]{32}$/;
+const HEX_CIPHER_RE = /^[0-9a-fA-F]+$/;
+
 export class EncryptionTransformer implements ValueTransformer {
+  constructor(private readonly allowLegacyPlaintext = true) {}
+
   /** Encrypts on write. Any failure throws, so a secret is never stored in plaintext. */
   to(value: string | null): string | null {
     if (!value) return null;
@@ -37,17 +44,31 @@ export class EncryptionTransformer implements ValueTransformer {
     return `${iv.toString('hex')}:${authTag}:${encrypted}`;
   }
 
-  /** Decrypts on read. A value that does not decrypt throws instead of being returned raw. */
+  /**
+   * Decrypts on read. Rejects malformed/corrupted ciphertext rather than
+   * returning raw input silently, while still permitting known legacy
+   * pre-encryption OAuth token rows when enabled (#957).
+   */
   from(value: string | null): string | null {
     if (!value) return null;
     const parts = value.split(':');
     if (parts.length !== 3 || parts.some((part) => part.length === 0)) {
-      // Rows written before encryption was enforced hold plaintext. Return
-      // them unchanged, but log it so the rows can be found and re-encrypted.
-      logger.warn('Encrypted column holds a value not in iv:tag:ciphertext form');
-      return value;
+      if (this.allowLegacyPlaintext && LEGACY_PLAINTEXT_TOKEN_RE.test(value)) {
+        logger.warn('Encrypted column holds a legacy pre-encryption OAuth token');
+        return value;
+      }
+      logger.error('Encrypted column holds malformed ciphertext (expected iv:tag:ciphertext)');
+      throw new Error('Malformed encrypted column value');
     }
     const [ivHex, authTagHex, encryptedDataHex] = parts;
+    if (
+      !HEX_IV_RE.test(ivHex) ||
+      !HEX_TAG_RE.test(authTagHex) ||
+      !HEX_CIPHER_RE.test(encryptedDataHex)
+    ) {
+      logger.error('Encrypted column contains invalid hex segments');
+      throw new Error('Malformed encrypted column value');
+    }
     try {
       const decipher = createDecipheriv(
         'aes-256-gcm',
