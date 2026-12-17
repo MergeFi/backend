@@ -5,7 +5,7 @@ import { Test } from '@nestjs/testing';
 import { User } from '../../common/entities';
 import { UserRole } from '../../common/enums';
 import { EscrowController } from '../../escrow/escrow.controller';
-import { RolesGuard } from './roles.guard';
+import { ROLE_CACHE_TTL_MS, RolesGuard } from './roles.guard';
 
 describe('RolesGuard', () => {
   const reflector = { getAllAndOverride: jest.fn() };
@@ -119,5 +119,58 @@ describe('RolesGuard with the real Reflector (#838)', () => {
       guard.canActivate(contextFor(PlainController, 'open')),
     ).resolves.toBe(true);
     expect(userRepo.findOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('RolesGuard role cache', () => {
+  const START = 1_000_000;
+  const reflector = { getAllAndOverride: jest.fn() };
+  const userRepo = { findOne: jest.fn() };
+  const context = () =>
+    ({
+      getHandler: jest.fn(),
+      getClass: jest.fn(),
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { userId: 'user-1' } }),
+      }),
+    }) as never;
+
+  let guard: RolesGuard;
+  let now: jest.SpyInstance<number, []>;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    reflector.getAllAndOverride.mockReturnValue([UserRole.SPONSOR]);
+    userRepo.findOne.mockResolvedValue({ roles: [UserRole.SPONSOR] });
+    now = jest.spyOn(Date, 'now').mockReturnValue(START);
+    guard = await Test.createTestingModule({
+      providers: [
+        RolesGuard,
+        { provide: Reflector, useValue: reflector },
+        { provide: getRepositoryToken(User), useValue: userRepo },
+      ],
+    })
+      .compile()
+      .then((module) => module.get(RolesGuard));
+  });
+
+  afterEach(() => now.mockRestore());
+
+  it('does not query the database for a second request within the TTL', async () => {
+    await guard.canActivate(context());
+
+    now.mockReturnValue(START + ROLE_CACHE_TTL_MS - 1);
+    await expect(guard.canActivate(context())).resolves.toBe(true);
+
+    expect(userRepo.findOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('queries the database again for a request after the TTL has expired', async () => {
+    await guard.canActivate(context());
+
+    now.mockReturnValue(START + ROLE_CACHE_TTL_MS + 1);
+    await expect(guard.canActivate(context())).resolves.toBe(true);
+
+    expect(userRepo.findOne).toHaveBeenCalledTimes(2);
   });
 });
