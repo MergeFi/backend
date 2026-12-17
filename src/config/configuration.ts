@@ -18,6 +18,12 @@ export interface AppConfig {
     logging: boolean;
     ssl: boolean;
     sslCa: string;
+    /** Maximum number of pooled connections (pg `max`). Default 10. */
+    poolSize: number;
+    /** Ms an idle pooled connection is kept before closing (pg `idleTimeoutMillis`). */
+    poolIdleTimeoutMs: number;
+    /** Ms to wait for a free connection before failing (pg `connectionTimeoutMillis`); 0 waits indefinitely. */
+    poolConnectionTimeoutMs: number;
   };
   jwt: {
     secret: string;
@@ -164,6 +170,15 @@ export default (): AppConfig => ({
     logging: process.env.DATABASE_LOGGING === 'true',
     ssl: process.env.DATABASE_SSL === 'true',
     sslCa: process.env.DATABASE_SSL_CA ?? '',
+    poolSize: parseInt(process.env.DATABASE_POOL_SIZE ?? '10', 10),
+    poolIdleTimeoutMs: parseInt(
+      process.env.DATABASE_POOL_IDLE_TIMEOUT_MS ?? '10000',
+      10,
+    ),
+    poolConnectionTimeoutMs: parseInt(
+      process.env.DATABASE_POOL_CONNECTION_TIMEOUT_MS ?? '0',
+      10,
+    ),
   },
   jwt: {
     secret: process.env.JWT_SECRET ?? 'insecure-dev-secret',
