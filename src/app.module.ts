@@ -52,6 +52,11 @@ import { IdempotencyModule } from './common/idempotency/idempotency.module';
           synchronize: env === 'development' && database.synchronize,
           logging: database.logging,
           ssl: databaseSslOptions(database.ssl, database.sslCa),
+          extra: {
+            max: database.poolSize,
+            idleTimeoutMillis: database.poolIdleTimeoutMs,
+            connectionTimeoutMillis: database.poolConnectionTimeoutMs,
+          },
         };
       },
     }),
