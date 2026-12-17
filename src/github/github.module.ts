@@ -13,6 +13,7 @@ import { GithubWebhooksService } from './github-webhooks.service';
 import { GithubWebhooksController } from './github-webhooks.controller';
 import { BountiesModule } from '../bounties/bounties.module';
 import { githubOctokitProvider } from './octokit.provider';
+import { WebhookReplayScheduler } from './webhook-replay.scheduler';
 
 @Module({
   imports: [
@@ -22,7 +23,12 @@ import { githubOctokitProvider } from './octokit.provider';
     BountiesModule,
   ],
   controllers: [GithubController, GithubWebhooksController],
-  providers: [githubOctokitProvider, GithubSyncService, GithubWebhooksService],
+  providers: [
+    githubOctokitProvider,
+    GithubSyncService,
+    GithubWebhooksService,
+    WebhookReplayScheduler,
+  ],
   exports: [GithubSyncService],
 })
 export class GithubModule {}
