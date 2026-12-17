@@ -246,5 +246,33 @@ describe('GithubWebhooksService — shared linked-issue processing (#316)', () =
       expect(syncService.findIssueByRepoAndNumber).not.toHaveBeenCalled();
       expect(event.status).toBe(WebhookEventStatus.PROCESSED);
     });
+
+    it('extracts same-repo continuations after cross-repo references and across whitespace (#961)', async () => {
+      syncService.findIssueByRepoAndNumber.mockResolvedValue(linkedIssue);
+      bountyRepo.findOne.mockResolvedValue(bountyWithStatus(BountyStatus.CLAIMED));
+
+      await runPullRequest({
+        ...PAYLOAD_BASE,
+        action: 'opened',
+        pull_request: {
+          ...PAYLOAD_BASE.pull_request,
+          body: 'Closes other-org/other-repo#10,\n  acme/repo#42, and #43',
+        },
+      });
+
+      expect(syncService.findIssueByRepoAndNumber).toHaveBeenCalledTimes(2);
+      expect(syncService.findIssueByRepoAndNumber).toHaveBeenNthCalledWith(
+        1,
+        'repo-uuid-1',
+        42,
+        expect.anything(),
+      );
+      expect(syncService.findIssueByRepoAndNumber).toHaveBeenNthCalledWith(
+        2,
+        'repo-uuid-1',
+        43,
+        expect.anything(),
+      );
+    });
   });
 });

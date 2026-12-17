@@ -5,13 +5,44 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
-import { AppConfig } from './config/configuration';
 import { buildCorsOriginHandler } from './config/cors-origins';
 import configuration, { AppConfig } from './config/configuration';
 import { assertRequiredConfig } from './config/validate-required-config';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { resolveLogLevels, startupMessage } from './config/log-levels';
 import { swaggerBasicAuth } from './common/swagger/swagger-basic-auth';
+
+/** Builds Helmet middleware options tailored for the API & Swagger UI (#960). */
+export function buildHelmetOptions(
+  isProduction: boolean,
+): Parameters<typeof helmet>[0] {
+  return {
+    contentSecurityPolicy: isProduction
+      ? {
+          directives: {
+            defaultSrc: ["'none'"],
+            frameAncestors: ["'none'"],
+            baseUri: ["'none'"],
+          },
+        }
+      : false,
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    hsts: isProduction
+      ? { maxAge: 31_536_000, includeSubDomains: true, preload: true }
+      : false,
+    referrerPolicy: { policy: 'no-referrer' },
+  };
+}
+
+export const SWAGGER_AUTH_DESCRIPTION = [
+  'Where Open Source Meets Finance — GitHub bounty escrow orchestration on Stellar/Soroban.',
+  '',
+  '### Authentication Setup (Swagger UI)',
+  '1. **Start GitHub OAuth in a browser tab:** Open `GET /api/auth/github` and authorize the app.',
+  '2. **Cookie auth (automatic in same-browser requests):** `/api/auth/github/callback` sets an `httpOnly` `access_token` cookie automatically.',
+  '3. **Bearer JWT via Handoff Code:** Copy the single-use `code` query parameter from the `/auth/callback?code=<CODE>` redirect URL, call `POST /api/auth/handoff` with `{ "code": "<CODE>" }`, copy `accessToken`, click **Authorize**, and paste it under **bearer**.',
+].join('\n');
 
 export async function bootstrap() {
   // Fail fast and loudly if *any* required-in-production secret is missing —
@@ -33,7 +64,6 @@ export async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
   });
-  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.enableShutdownHooks();
 
   const configService = app.get(ConfigService<AppConfig, true>);
@@ -43,10 +73,11 @@ export async function bootstrap() {
     .set('trust proxy', configService.get('trustProxy', { infer: true }));
 
   const env = configService.get('env', { infer: true });
+  const isProduction = env === 'production';
   const logLevel = configService.get('logLevel', { infer: true });
   app.useLogger(resolveLogLevels(logLevel || 'log'));
 
-  app.use(helmet());
+  app.use(helmet(buildHelmetOptions(isProduction)));
   // CORS_ALLOWED_ORIGINS (comma-separated) supports multiple origins and
   // *.suffix patterns for preview deployments. FRONTEND_URL is kept as a
   // separate single-value setting used only for the OAuth redirect (#768).
@@ -86,18 +117,27 @@ export async function bootstrap() {
     }
     const swaggerConfig = new DocumentBuilder()
       .setTitle('MergeFi API')
-      .setDescription(
-        'Where Open Source Meets Finance — GitHub bounty escrow orchestration on Stellar/Soroban.',
-      )
+      .setDescription(SWAGGER_AUTH_DESCRIPTION)
       .setVersion('0.1.0')
       // The JWT strategy accepts a bearer header or the access_token cookie
-      // set by the GitHub callback (#809). Both are advertised so a generated
-      // client can express either.
-      .addBearerAuth()
+      // set by the GitHub callback (#809, #977). Both are advertised so a
+      // generated client or Swagger UI user can use either flow.
+      .addBearerAuth({
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description:
+          'Paste the `accessToken` returned by `POST /api/auth/handoff`.',
+      })
       .addCookieAuth('access_token')
       .build();
     const document = SwaggerModule.createDocument(app, swaggerConfig);
-    SwaggerModule.setup('api/docs', app, document);
+    SwaggerModule.setup('api/docs', app, document, {
+      swaggerOptions: {
+        persistAuthorization: true,
+        withCredentials: true,
+      },
+    });
   }
 
   const port = configService.get('port', { infer: true });

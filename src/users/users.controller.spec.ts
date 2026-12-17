@@ -5,12 +5,15 @@ import { UsersService } from './users.service';
 import { PublicUserDto } from './dto/public-user.dto';
 import { UserRole } from '../common/enums';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 
 describe('UsersController', () => {
   let controller: UsersController;
   let usersService: {
     list: jest.Mock;
     findById: jest.Mock;
+    updateRoles: jest.Mock;
     setStellarAddress: jest.Mock;
     issueStellarAddressChallenge: jest.Mock;
     clearStellarAddress: jest.Mock;
@@ -30,6 +33,10 @@ describe('UsersController', () => {
     usersService = {
       list: jest.fn().mockResolvedValue([mockPublicUser]),
       findById: jest.fn().mockResolvedValue(mockPublicUser),
+      updateRoles: jest.fn().mockResolvedValue({
+        ...mockPublicUser,
+        roles: [UserRole.CONTRIBUTOR, UserRole.SPONSOR],
+      }),
       setStellarAddress: jest.fn().mockResolvedValue({
         ...mockPublicUser,
         stellarAddress: 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBWHF',
@@ -47,7 +54,12 @@ describe('UsersController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [UsersController],
       providers: [{ provide: UsersService, useValue: usersService }],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get(UsersController);
   });
@@ -170,6 +182,20 @@ describe('UsersController', () => {
       ).toThrow(ForbiddenException);
 
       expect(usersService.clearStellarAddress).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateRoles (PATCH :id/roles) (#959)', () => {
+    it('assigns roles via usersService.updateRoles', async () => {
+      const result = await controller.updateRoles('user-1', {
+        roles: [UserRole.CONTRIBUTOR, UserRole.SPONSOR],
+      });
+
+      expect(result.roles).toEqual([UserRole.CONTRIBUTOR, UserRole.SPONSOR]);
+      expect(usersService.updateRoles).toHaveBeenCalledWith('user-1', [
+        UserRole.CONTRIBUTOR,
+        UserRole.SPONSOR,
+      ]);
     });
   });
 });

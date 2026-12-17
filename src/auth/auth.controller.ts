@@ -12,7 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler'; // Added Throttle decorator import
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
@@ -89,7 +89,18 @@ export class AuthController {
   @Throttle({ medium: { limit: 10, ttl: 60_000 } })
   @Post(['handoff', 'exchange'])
   @HttpCode(200)
-  @ApiExcludeEndpoint()
+  @ApiOperation({
+    summary: 'Exchange a single-use OAuth handoff code for a bearer JWT (#977)',
+    description:
+      'Complete GET /api/auth/github in a browser first, copy the `code` query param from the redirect URL, and pass it here to obtain an `accessToken` for Swagger Authorize.',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['code'],
+      properties: { code: { type: 'string', example: 'single-use-handoff-code' } },
+    },
+  })
   exchangeHandoff(
     @Body('code') code: string,
     @Ip() ip: string,

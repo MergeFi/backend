@@ -13,6 +13,17 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
+  IsEnum,
+  IsNotEmpty,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { UsersService } from './users.service';
 import { ApiBearerAuth, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import {
@@ -22,6 +33,9 @@ import {
 } from './users.service';
 import { UserRole } from '../common/enums';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { UserRole } from '../common/enums';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { IsStellarAddress } from '../common/validators/stellar-address.validator';
@@ -62,6 +76,15 @@ export class SetStellarAddressDto {
   signature: string;
 }
 
+export class UpdateUserRolesDto {
+  @ApiProperty({ enum: UserRole, isArray: true, description: 'Assigned user roles' })
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsEnum(UserRole, { each: true })
+  roles: UserRole[];
+}
+
 @ApiTags('users')
 @Controller('users')
 @ApiInternalErrorResponse()
@@ -94,6 +117,18 @@ export class UsersController {
       role: validRole,
       search,
     });
+  }
+
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Assign roles to a user (#959)' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.MAINTAINER)
+  @Patch(':id/roles')
+  updateRoles(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateUserRolesDto,
+  ) {
+    return this.usersService.updateRoles(id, dto.roles);
   }
 
   @ApiBearerAuth()
