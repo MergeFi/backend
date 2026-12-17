@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, IsNull, Like, Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 import {
   GithubAccount,
@@ -32,6 +32,16 @@ export interface SetStellarAddressInput {
   nonce: string;
   message: string;
   signature: string;
+}
+
+export const USERS_DEFAULT_PAGE_SIZE = 20;
+export const USERS_MAX_PAGE_SIZE = 100;
+
+export interface ListUsersOptions {
+  page?: number;
+  limit?: number;
+  role?: UserRole;
+  search?: string;
 }
 
 export interface UpsertFromGithubInput {
@@ -310,8 +320,32 @@ export class UsersService {
     return toPublicUser(await this.userRepo.save(user));
   }
 
-  async list(): Promise<PublicUserDto[]> {
-    const users = await this.userRepo.find();
+  async list(options: ListUsersOptions = {}): Promise<PublicUserDto[]> {
+    const page = Math.max(options.page ?? 1, 1);
+    const limit = Math.min(
+      Math.max(options.limit ?? USERS_DEFAULT_PAGE_SIZE, 1),
+      USERS_MAX_PAGE_SIZE,
+    );
+
+    const search = options.search?.trim();
+    const roleFilter = options.role ? { roles: Like(`%${options.role}%`) } : {};
+    let where: FindOptionsWhere<User> | FindOptionsWhere<User>[] | undefined;
+
+    if (search) {
+      where = [
+        { ...roleFilter, username: ILike(`%${search}%`) },
+        { ...roleFilter, displayName: ILike(`%${search}%`) },
+      ];
+    } else if (options.role) {
+      where = roleFilter;
+    }
+
+    const users = await this.userRepo.find({
+      ...(where ? { where } : {}),
+      order: { createdAt: 'DESC' },
+      take: limit,
+      skip: (page - 1) * limit,
+    });
     return users.map(toPublicUser);
   }
 }

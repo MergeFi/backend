@@ -13,6 +13,14 @@ import { EscrowService } from '../escrow/escrow.service';
 import { CreateMilestoneDto } from './dto/create-milestone.dto';
 import { assertTransition } from './milestone-state-machine';
 
+export const MILESTONES_DEFAULT_PAGE_SIZE = 20;
+export const MILESTONES_MAX_PAGE_SIZE = 100;
+
+export interface ListMilestonesOptions {
+  page?: number;
+  limit?: number;
+}
+
 @Injectable()
 export class MilestonesService {
   constructor(
@@ -238,9 +246,17 @@ export class MilestonesService {
     });
   }
 
-  async list(): Promise<Milestone[]> {
+  async list(options: ListMilestonesOptions = {}): Promise<Milestone[]> {
+    const page = Math.max(options.page ?? 1, 1);
+    const limit = Math.min(
+      Math.max(options.limit ?? MILESTONES_DEFAULT_PAGE_SIZE, 1),
+      MILESTONES_MAX_PAGE_SIZE,
+    );
     return this.milestoneRepo.find({
       relations: { repository: true, issues: true },
+      order: { createdAt: 'DESC' },
+      take: limit,
+      skip: (page - 1) * limit,
     });
   }
 

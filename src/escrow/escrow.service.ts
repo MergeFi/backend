@@ -485,9 +485,10 @@ export class EscrowService {
         );
         const requestedStroops = amountToStroops(amount);
         const escrowStroops = amountToStroops(escrow.amount);
-        if (releasedSoFarStroops + requestedStroops > escrowStroops) {
+        const remainingStroops = escrowStroops - releasedSoFarStroops;
+        if (requestedStroops <= 0n || requestedStroops > remainingStroops) {
           throw new BadRequestException(
-            `Partial release of ${amount} would exceed remaining escrow balance`,
+            `Partial release of ${amount} exceeds remaining escrow balance (${stroopsToAmount(remainingStroops > 0n ? remainingStroops : 0n)})`,
           );
         }
         const feeBps = await this.soroban.getProtocolFeeBps(

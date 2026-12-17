@@ -5,6 +5,7 @@ import { IdempotencyKey } from '../common/entities/idempotency-key.entity';
 import { BountiesService } from './bounties.service';
 import { BountiesController } from './bounties.controller';
 import { BountyExpiryScheduler } from './bounty-expiry.scheduler';
+import { BountyNotificationsService } from './bounty-notifications.service';
 import { EscrowModule } from '../escrow/escrow.module';
 import { AuthModule } from '../auth/auth.module';
 
@@ -21,7 +22,7 @@ import { AuthModule } from '../auth/auth.module';
     AuthModule,
   ],
   controllers: [BountiesController],
-  providers: [BountiesService, BountyExpiryScheduler],
-  exports: [BountiesService],
+  providers: [BountiesService, BountyExpiryScheduler, BountyNotificationsService],
+  exports: [BountiesService, BountyNotificationsService],
 })
 export class BountiesModule {}

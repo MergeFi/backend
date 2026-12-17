@@ -443,5 +443,43 @@ describe('GithubSyncService', () => {
         expect.objectContaining({ stargazersCount: 12, description: 'Widgets' }),
       );
     });
+
+    it('updates owner and name via githubRepoId when a repository is renamed (#956)', async () => {
+      const renamedRepo = {
+        ...PERSISTED_REPO,
+        owner: 'acme-new',
+        name: 'widgets-v2',
+        fullName: 'acme-new/widgets-v2',
+      };
+      repositoryRepo.findOne.mockResolvedValue({ ...PERSISTED_REPO });
+      octokit.repos.get.mockResolvedValue({
+        data: {
+          id: 42,
+          owner: { login: 'acme-new' },
+          name: 'widgets-v2',
+          full_name: 'acme-new/widgets-v2',
+          description: 'Widgets',
+          default_branch: 'main',
+          private: false,
+          stargazers_count: 15,
+        },
+        headers: RATE_LIMIT_HEADERS,
+      });
+      repositoryRepo.merge.mockReturnValue(renamedRepo);
+      repositoryRepo.save.mockResolvedValue(renamedRepo);
+      octokit.issues.listForRepo.mockResolvedValue(issuePage([]));
+
+      await service.syncRepository('acme', 'widgets', 1);
+
+      expect(repositoryRepo.findOne).toHaveBeenCalledWith({
+        where: { githubRepoId: '42' },
+      });
+      expect(octokit.issues.listForRepo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          owner: 'acme-new',
+          repo: 'widgets-v2',
+        }),
+      );
+    });
   });
 });

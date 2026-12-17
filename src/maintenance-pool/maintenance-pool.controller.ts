@@ -81,6 +81,8 @@ export class MaintenancePoolController {
   }
 
   @ApiOperation({ summary: 'List maintenance pools' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
   @Throttle({ long: { limit: 1000, ttl: 3600000 } })
   @Get()
   list() {
@@ -88,7 +90,9 @@ export class MaintenancePoolController {
   }
 
   @ApiOperation({ summary: 'Get a maintenance pool by id' })
+  @ApiBearerAuth()
   @ApiStandardErrorResponses()
+  @UseGuards(JwtAuthGuard)
   @Throttle({ default: { limit: 120, ttl: 60000 } })
   @Get(':id')
   findOne(@Param('id', new ParseUUIDPipe()) id: string) {

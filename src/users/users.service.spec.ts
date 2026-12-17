@@ -625,5 +625,24 @@ describe('UsersService', () => {
       expect(users).toHaveLength(2);
       expect(users[0]).not.toHaveProperty('email');
     });
+
+    it('applies pagination, role, and search filters (#970)', async () => {
+      userRepo.find = jest.fn().mockResolvedValue([]);
+
+      await service.list({
+        page: 2,
+        limit: 500,
+        role: UserRole.MAINTAINER,
+        search: 'alice',
+      });
+
+      expect(userRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          order: { createdAt: 'DESC' },
+          take: 100,
+          skip: 100,
+        }),
+      );
+    });
   });
 });

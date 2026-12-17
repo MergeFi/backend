@@ -996,6 +996,22 @@ describe('EscrowService', () => {
       });
     });
 
+    it('rejects releasePartial when amount exceeds remaining escrow balance (#971)', async () => {
+      escrowRepo.findOne.mockResolvedValue({
+        ...lockedEscrow,
+        amount: '100.0000000',
+        milestoneId: 'milestone-1',
+      });
+      paymentRepo.find.mockResolvedValue([
+        { amount: '70.0000000', isProtocolFee: false },
+      ]);
+
+      await expect(
+        service.releasePartial('escrow-locked', '35.0000000', 'GRECIPIENT'),
+      ).rejects.toThrow(BadRequestException);
+      expect(soroban.invoke).not.toHaveBeenCalled();
+    });
+
     it('reuses a caller-supplied transaction manager instead of opening a second one', async () => {
       escrowRepo.findOne.mockResolvedValue({ ...lockedEscrow });
       paymentRepo.find.mockResolvedValue([]);

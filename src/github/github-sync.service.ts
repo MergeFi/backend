@@ -122,17 +122,25 @@ export class GithubSyncService {
     owner: string,
     repo: string,
     page = 1,
+    githubRepoId?: string,
   ): Promise<{ repository: Repository; synced: number; nextPage?: number }> {
     if (page > 1) {
-      const existing = await this.repositoryRepo.findOne({
-        where: { owner, name: repo },
-      });
+      const existing = githubRepoId
+        ? await this.repositoryRepo.findOne({ where: { githubRepoId } })
+        : await this.repositoryRepo.findOne({
+            where: { owner, name: repo },
+          });
       if (existing) {
         this.logger.log(
-          `Continuing sync of ${owner}/${repo} at page ${page} from the ` +
+          `Continuing sync of ${existing.owner}/${existing.name} at page ${page} from the ` +
             `persisted repository record (skipping the repos.get() refresh)`,
         );
-        const result = await this.syncIssues(existing, owner, repo, page);
+        const result = await this.syncIssues(
+          existing,
+          existing.owner,
+          existing.name,
+          page,
+        );
         return {
           repository: existing,
           synced: result.saved.length,
@@ -153,6 +161,16 @@ export class GithubSyncService {
       where: { githubRepoId: String(repoData.id) },
     });
     const isNewRepository = !repository;
+
+    if (
+      repository &&
+      (repository.owner !== repoData.owner.login ||
+        repository.name !== repoData.name)
+    ) {
+      this.logger.log(
+        `Detected renamed repository ${repository.owner}/${repository.name} -> ${repoData.owner.login}/${repoData.name} (githubRepoId=${repoData.id})`,
+      );
+    }
 
     const attrs = {
       githubRepoId: String(repoData.id),
@@ -175,7 +193,12 @@ export class GithubSyncService {
       this.eventEmitter?.emit(ANALYTICS_PLATFORM_INVALIDATE_EVENT);
     }
 
-    const result = await this.syncIssues(repository, owner, repo, page);
+    const result = await this.syncIssues(
+      repository,
+      repository.owner,
+      repository.name,
+      page,
+    );
     return {
       repository,
       synced: result.saved.length,

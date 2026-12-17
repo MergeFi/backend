@@ -2,7 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, LessThan, Repository } from 'typeorm';
+import { DataSource, LessThan, QueryRunner, Repository } from 'typeorm';
 import { AppConfig } from '../../config/configuration';
 import { IdempotencyKey } from '../entities/idempotency-key.entity';
 import { runWithAdvisoryLock } from '../advisory-lock';
@@ -33,10 +33,11 @@ export class IdempotencyCleanupService {
     }
 
     const lockId = ADVISORY_LOCK_IDS.IDEMPOTENCY_CLEANUP;
-    const work = async (): Promise<void> => {
-      const result = await this.repo.delete({
-        expiresAt: LessThan(new Date()),
-      });
+    const work = async (runner?: QueryRunner): Promise<void> => {
+      const criteria = { expiresAt: LessThan(new Date()) };
+      const result = runner?.manager
+        ? await runner.manager.delete(IdempotencyKey, criteria)
+        : await this.repo.delete(criteria);
       if (result.affected) {
         this.logger.log(
           `Removed ${result.affected} expired idempotency key(s)`,
