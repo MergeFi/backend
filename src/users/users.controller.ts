@@ -13,7 +13,13 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiProperty,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   ArrayNotEmpty,
   ArrayUnique,
@@ -23,9 +29,6 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
-import { UsersService } from './users.service';
-import { ApiBearerAuth, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import {
   USERS_DEFAULT_PAGE_SIZE,
   USERS_MAX_PAGE_SIZE,
@@ -35,7 +38,6 @@ import { UserRole } from '../common/enums';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
-import { UserRole } from '../common/enums';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { IsStellarAddress } from '../common/validators/stellar-address.validator';
@@ -197,5 +199,22 @@ export class UsersController {
       );
     }
     return this.usersService.clearStellarAddress(id);
+  }
+
+  // #995: soft-deletes the caller's own account. Tokens are revoked and the JWT strategy
+  // refuses the account from then on. No data is erased here.
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Deactivate your own account (#995)' })
+  @UseGuards(JwtAuthGuard)
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  deactivate(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (user && user.userId !== id) {
+      throw new ForbiddenException('You may only deactivate your own account');
+    }
+    return this.usersService.deactivate(id);
   }
 }
