@@ -33,6 +33,10 @@ export class User {
   @Column({ type: 'int', default: 0 })
   tokenVersion: number;
 
+  /** Set by the soft-delete endpoint (#995). A deactivated user cannot authenticate. */
+  @Column({ type: 'timestamptz', nullable: true })
+  deactivatedAt: Date | null;
+
   /**
    * Stellar public key the user has linked to receive payouts / fund escrow.
    * Custody of the corresponding secret key always remains with the user
