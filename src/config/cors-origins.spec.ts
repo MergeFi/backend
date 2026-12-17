@@ -57,4 +57,11 @@ describe('buildCorsOriginHandler', () => {
     await expect(allow(exactOnly, 'https://app.mergefi.dev')).resolves.toBe(true);
     await expect(allow(exactOnly, 'https://other.vercel.app')).rejects.toThrow(/is not allowed/);
   });
+
+  it('rejects bare suffix apex domain and handles empty allowlists (#972)', async () => {
+    await expect(allow(handler, 'https://vercel.app')).rejects.toThrow(/is not allowed/);
+    const empty = buildCorsOriginHandler([]);
+    await expect(allow(empty, 'https://app.mergefi.dev')).rejects.toThrow(/is not allowed/);
+    await expect(allow(empty, undefined)).resolves.toBe(true);
+  });
 });
