@@ -35,6 +35,7 @@ export interface ListBountiesOptions {
   difficulty?: BountyDifficulty;
   asset?: AssetType;
   repositoryId?: string;
+  sponsorId?: string;
   primaryLanguage?: string;
 }
 
@@ -540,6 +541,11 @@ export class BountiesService {
     if (options.repositoryId) {
       qb.andWhere('issue.repositoryId = :repositoryId', {
         repositoryId: options.repositoryId,
+      });
+    }
+    if (options.sponsorId) {
+      qb.andWhere('bounty.sponsorId = :sponsorId', {
+        sponsorId: options.sponsorId,
       });
     }
     if (options.primaryLanguage) {
