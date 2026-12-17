@@ -1,6 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { MaintenancePoolController } from './maintenance-pool.controller';
 import { MaintenancePoolService } from './maintenance-pool.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Request } from 'express';
 
 describe('MaintenancePoolController', () => {
@@ -49,6 +51,19 @@ describe('MaintenancePoolController', () => {
     const res = await controller.findOne('pool-1');
     expect(res).toEqual({ id: 'pool-1' });
     expect(poolService.findOne).toHaveBeenCalledWith('pool-1');
+  });
+
+  it('guards list and findOne with JwtAuthGuard (#973)', () => {
+    const listGuards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      MaintenancePoolController.prototype.list,
+    );
+    const findOneGuards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      MaintenancePoolController.prototype.findOne,
+    );
+    expect(listGuards).toContain(JwtAuthGuard);
+    expect(findOneGuards).toContain(JwtAuthGuard);
   });
 
   it('delegates deposit to poolService with the caller userId (#798)', async () => {

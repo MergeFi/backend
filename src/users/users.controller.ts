@@ -10,11 +10,17 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
-import { UsersService } from './users.service';
+import {
+  USERS_DEFAULT_PAGE_SIZE,
+  USERS_MAX_PAGE_SIZE,
+  UsersService,
+} from './users.service';
+import { UserRole } from '../common/enums';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
@@ -64,9 +70,30 @@ export class UsersController {
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
+  @ApiQuery({ name: 'page', required: false, description: '1-based page number (default 1)' })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: `Page size (default ${USERS_DEFAULT_PAGE_SIZE}, max ${USERS_MAX_PAGE_SIZE})`,
+  })
+  @ApiQuery({ name: 'role', required: false, enum: UserRole })
+  @ApiQuery({ name: 'search', required: false, description: 'Filter by username or displayName' })
   @Get()
-  list() {
-    return this.usersService.list();
+  list(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('role') role?: UserRole,
+    @Query('search') search?: string,
+  ) {
+    const parsedPage = page ? Number.parseInt(page, 10) : undefined;
+    const parsedLimit = limit ? Number.parseInt(limit, 10) : undefined;
+    const validRole = role && Object.values(UserRole).includes(role) ? role : undefined;
+    return this.usersService.list({
+      page: Number.isFinite(parsedPage) ? parsedPage : undefined,
+      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      role: validRole,
+      search,
+    });
   }
 
   @ApiBearerAuth()
