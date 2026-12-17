@@ -170,9 +170,9 @@ export class BountiesService {
         `Contributor ${callerUserId} does not correspond to a known user`,
       );
     }
-    if (!contributor.stellarAddress) {
+    if (!contributor.stellarAddress || !contributor.stellarAddress.trim()) {
       throw new BadRequestException(
-        `Contributor ${callerUserId} has no linked Stellar address`,
+        `Contributor ${callerUserId} has no verified linked Stellar address`,
       );
     }
 

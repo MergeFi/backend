@@ -217,6 +217,19 @@ describe('BountiesService', () => {
     expect(stored.claimedById).toBeNull();
   });
 
+  it('claim rejects a caller whose linked Stellar address is empty or whitespace (#969)', async () => {
+    const stored = { id: 'b1', status: BountyStatus.FUNDED, claimedById: null };
+    bountyRepo.findOne.mockResolvedValue(stored);
+    userRepo.findOne.mockResolvedValue({
+      id: 'contributor-1',
+      stellarAddress: '   ',
+    });
+    await expect(service.claim('b1', 'contributor-1')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(stored.claimedById).toBeNull();
+  });
+
   it('markMergedAndRelease releases escrow to the contributor and moves to PAID', async () => {
     bountyRepo.findOne.mockResolvedValue({
       id: 'b1',

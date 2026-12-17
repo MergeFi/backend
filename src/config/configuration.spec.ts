@@ -47,9 +47,9 @@ describe('configuration', () => {
   it('falls back to defaults when nothing is set', () => {
     const config = configuration();
     expect(config.env).toBe('development');
-    expect(config.port).toBe(3000);
-    expect(config.trustProxy).toBe(false);
     expect(config.port).toBe(4000);
+    expect(config.trustProxy).toBe(false);
+    expect(config.frontendUrl).toBe('http://localhost:3000');
     expect(config.database).toEqual({
       url: 'postgresql://postgres:postgres@localhost:5432/mergefi',
       synchronize: false,

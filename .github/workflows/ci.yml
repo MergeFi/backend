@@ -139,12 +139,18 @@ jobs:
           diff -u /tmp/schema-first.sql /tmp/schema-second.sql
         shell: bash
 
+      - name: Run Database Migrations (before test)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/mergefi
+        run: npm run migration:run
+
       # A single instrumented run: a plain `npm run test` before it executed
       # the same suite twice for no extra signal (#828). The coverageThreshold
       # in package.json fails this step if coverage regresses.
       - name: Run Unit & Integration Tests (with coverage)
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/mergefi
+          DATABASE_SYNCHRONIZE: 'false'
           NODE_ENV: test
         run: npm run test:cov
 
@@ -166,5 +172,6 @@ jobs:
       - name: Run E2E Tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/mergefi
+          DATABASE_SYNCHRONIZE: 'false'
           NODE_ENV: test
         run: npm run test:e2e
