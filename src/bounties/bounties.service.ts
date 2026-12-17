@@ -20,6 +20,10 @@ import {
 } from '../common/enums';
 import { ANALYTICS_PLATFORM_INVALIDATE_EVENT } from '../analytics/analytics.events';
 import {
+  BOUNTY_STATE_CHANGED_EVENT,
+  type BountyStateChangedEvent,
+} from './bounty-notifications.events';
+import {
   assertTransition,
   InvalidBountyTransitionError,
 } from './bounty-state-machine';
@@ -82,7 +86,25 @@ export class BountiesService {
     });
     const saved = await this.bountyRepo.save(bounty);
     this.eventEmitter?.emit(ANALYTICS_PLATFORM_INVALIDATE_EVENT);
+    this.emitStateChanged(saved, BountyStatus.OPEN, BountyStatus.OPEN);
     return saved;
+  }
+
+  private emitStateChanged(
+    bounty: Pick<Bounty, 'id' | 'issueId' | 'sponsorId' | 'claimedById'>,
+    previousStatus: BountyStatus,
+    newStatus: BountyStatus,
+  ): void {
+    const payload: BountyStateChangedEvent = {
+      bountyId: bounty.id,
+      issueId: bounty.issueId,
+      previousStatus,
+      newStatus,
+      sponsorId: bounty.sponsorId,
+      claimedById: bounty.claimedById ?? null,
+      occurredAt: new Date().toISOString(),
+    };
+    this.eventEmitter?.emit(BOUNTY_STATE_CHANGED_EVENT, payload);
   }
 
   async findOne(id: string): Promise<Bounty> {
@@ -176,10 +198,13 @@ export class BountiesService {
       );
     }
 
+    const previousStatus = bounty.status;
     bounty.claimedById = callerUserId;
     bounty.status = BountyStatus.CLAIMED;
     bounty.claimedAt = new Date();
-    return this.bountyRepo.save(bounty);
+    const saved = await this.bountyRepo.save(bounty);
+    this.emitStateChanged(saved, previousStatus, BountyStatus.CLAIMED);
+    return saved;
   }
 
   /** A PR referencing the issue was opened. */
@@ -191,10 +216,13 @@ export class BountiesService {
     const bounty = await this.findOne(id);
     assertTransition(bounty.status, BountyStatus.IN_REVIEW);
 
+    const previousStatus = bounty.status;
     bounty.status = BountyStatus.IN_REVIEW;
     bounty.prUrl = prUrl;
     bounty.prNumber = prNumber;
-    return this.bountyRepo.save(bounty);
+    const saved = await this.bountyRepo.save(bounty);
+    this.emitStateChanged(saved, previousStatus, BountyStatus.IN_REVIEW);
+    return saved;
   }
 
   /** The linked PR was closed without merging — move bounty back to CLAIMED. */
@@ -304,6 +332,7 @@ export class BountiesService {
         return manager.save(Bounty, locked);
       });
       this.eventEmitter?.emit(ANALYTICS_PLATFORM_INVALIDATE_EVENT);
+      this.emitStateChanged(paid, BountyStatus.MERGED, BountyStatus.PAID);
       return paid;
     } catch (err) {
       if (releasedTxHash) {
@@ -360,12 +389,15 @@ export class BountiesService {
     assertTransition(bounty.status, BountyStatus.REFUNDED);
 
     if (!bounty.escrowId) {
+      const prevStatus = bounty.status;
       bounty.status = BountyStatus.REFUNDED;
-      return this.bountyRepo.save(bounty);
+      const saved = await this.bountyRepo.save(bounty);
+      this.emitStateChanged(saved, prevStatus, BountyStatus.REFUNDED);
+      return saved;
     }
 
     const escrowId = bounty.escrowId;
-    return this.bountyRepo.manager.transaction(async (manager) => {
+    const refunded = await this.bountyRepo.manager.transaction(async (manager) => {
       const locked = await manager.findOne(Bounty, {
         where: { id },
         lock: { mode: 'pessimistic_write' },
@@ -377,6 +409,8 @@ export class BountiesService {
       locked.status = BountyStatus.REFUNDED;
       return manager.save(Bounty, locked);
     });
+    this.emitStateChanged(refunded, bounty.status, BountyStatus.REFUNDED);
+    return refunded;
   }
 
   /**

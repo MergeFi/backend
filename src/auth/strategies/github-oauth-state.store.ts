@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'crypto';
 import type { Request } from 'express';
 
 export const OAUTH_STATE_COOKIE = 'oauth_state';
-const OAUTH_STATE_COOKIE_PATH = '/auth/github';
+export const DEFAULT_OAUTH_STATE_COOKIE_PATH = '/auth/github/';
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
 function readCookie(req: Request, name: string): string | null {
@@ -27,7 +27,14 @@ function readCookie(req: Request, name: string): string | null {
  * log the victim into the attacker's GitHub account (login CSRF).
  */
 export class GithubOAuthStateStore {
-  constructor(private readonly secure: boolean) {}
+  private readonly cookiePath: string;
+
+  constructor(
+    private readonly secure: boolean,
+    cookiePath = DEFAULT_OAUTH_STATE_COOKIE_PATH,
+  ) {
+    this.cookiePath = cookiePath;
+  }
 
   store(
     req: Request,
@@ -41,7 +48,7 @@ export class GithubOAuthStateStore {
       // lax cookies are sent on.
       sameSite: 'lax',
       maxAge: OAUTH_STATE_TTL_MS,
-      path: OAUTH_STATE_COOKIE_PATH,
+      path: this.cookiePath,
     });
     callback(null, nonce);
   }
@@ -53,7 +60,7 @@ export class GithubOAuthStateStore {
   ): void {
     const expected = readCookie(req, OAUTH_STATE_COOKIE);
     // One use: the cookie is cleared whether or not the state matches.
-    req.res?.clearCookie(OAUTH_STATE_COOKIE, { path: OAUTH_STATE_COOKIE_PATH });
+    req.res?.clearCookie(OAUTH_STATE_COOKIE, { path: this.cookiePath });
 
     const a = Buffer.from(expected ?? '');
     const b = Buffer.from(providedState ?? '');
