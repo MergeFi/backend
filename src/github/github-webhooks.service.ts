@@ -44,7 +44,7 @@ const CLOSING_KEYWORD_RE =
  * only ever matches immediately after the previous reference (or a comma).
  */
 const CLOSING_KEYWORD_CONTINUATION_RE =
-  /^\s*,\s*(?<repo>[\w.-]+\/[\w.-]+)?#(?<number>\d+)/;
+  /^\s*,\s*(?:and\s+)?(?<repo>[\w.-]+\/[\w.-]+)?#(?<number>\d+)/i;
 
 /**
  * The outcome of processing one issue number linked from a merged PR's
@@ -466,12 +466,12 @@ export class GithubWebhooksService {
     for (const m of matches) {
       const matchStart = m.index ?? 0;
       const repoQualifier = m.groups?.repo;
-      if (!isSameRepo(repoQualifier)) {
-        continue;
+      if (isSameRepo(repoQualifier)) {
+        numbers.push(parseInt(m.groups!.number, 10));
       }
-      numbers.push(parseInt(m.groups!.number, 10));
 
-      // Continue the comma-separated list that this keyword introduced.
+      // Continue the comma-separated list that this keyword introduced even if
+      // the first entry referenced a foreign repository (#961).
       let cursor = matchStart + m[0].length;
       for (;;) {
         const rest = body.slice(cursor);

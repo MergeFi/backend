@@ -207,13 +207,15 @@ export class UsersService {
     }
   }
 
-  // Role assignment is intentionally out of scope for this version: a User's
-  // `roles` are seeded to [UserRole.CONTRIBUTOR] at creation (upsertFromGithub)
-  // and are not mutated by any API endpoint or admin flow today. The
-  // MAINTAINER / SPONSOR roles remain declared but unreachable until a
-  // guarded role-assignment endpoint (or sponsor-verification flow) is added.
-  // Keeping role mutation out of the public service surface prevents a reader
-  // from mistaking an unused method for a working feature.
+  /**
+   * Updates a user's roles (#959). Deduplicates role values so callers
+   * cannot persist duplicate entries.
+   */
+  async updateRoles(userId: string, roles: UserRole[]): Promise<PublicUserDto> {
+    const user = await this.findOneRaw(userId);
+    user.roles = [...new Set(roles)];
+    return toPublicUser(await this.userRepo.save(user));
+  }
 
   /**
    * Issues a single-use ownership challenge for `stellarAddress` (#791). The

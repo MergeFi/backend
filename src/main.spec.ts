@@ -1,15 +1,13 @@
-import { bootstrap } from './main';
+import { bootstrap, buildHelmetOptions, SWAGGER_AUTH_DESCRIPTION } from './main';
 
 const mockCreate = jest.fn();
 const mockExpressSet = jest.fn();
 const mockApp = {
+  enableShutdownHooks: jest.fn(),
   get: jest.fn(),
   getHttpAdapter: jest.fn().mockReturnValue({
     getInstance: () => ({ set: mockExpressSet }),
   }),
-const mockApp = {
-  enableShutdownHooks: jest.fn(),
-  get: jest.fn(),
   useLogger: jest.fn(),
   use: jest.fn(),
   enableCors: jest.fn(),
@@ -46,8 +44,7 @@ describe('bootstrap config validation (#551)', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it('configures Express trust proxy from application config', async () => {
-  it('enables shutdown hooks before listening for requests', async () => {
+  it('configures Express trust proxy from application config and enables shutdown hooks', async () => {
     process.env.NODE_ENV = 'production';
     process.env.PORT = '4000';
     process.env.JWT_SECRET = 'a-real-production-secret';
@@ -60,8 +57,7 @@ describe('bootstrap config validation (#551)', () => {
     process.env.TREASURY_SECRET = 'treasury-secret';
     delete process.env.SWAGGER_BASIC_AUTH;
 
-    const configValues: Record<string, string | number | string[]> = {
-    const configValues: Record<string, string | number> = {
+    const configValues: Record<string, string | number | boolean> = {
       env: 'production',
       logLevel: 'error',
       frontendUrl: 'http://localhost:3000',
@@ -79,6 +75,19 @@ describe('bootstrap config validation (#551)', () => {
     expect(mockApp.enableShutdownHooks).toHaveBeenCalledTimes(1);
     expect(mockApp.enableShutdownHooks.mock.invocationCallOrder[0]).toBeLessThan(
       mockApp.listen.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('documents handoff auth flow in Swagger description and customizes Helmet headers (#977, #960)', () => {
+    expect(SWAGGER_AUTH_DESCRIPTION).toContain('/api/auth/github');
+    expect(SWAGGER_AUTH_DESCRIPTION).toContain('/api/auth/handoff');
+    expect(buildHelmetOptions(false)).toEqual(
+      expect.objectContaining({ contentSecurityPolicy: false, hsts: false }),
+    );
+    expect(buildHelmetOptions(true)).toEqual(
+      expect.objectContaining({
+        hsts: expect.objectContaining({ maxAge: 31_536_000, includeSubDomains: true }),
+      }),
     );
   });
 });
