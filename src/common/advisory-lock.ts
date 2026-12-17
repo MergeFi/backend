@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, QueryRunner } from 'typeorm';
 
 const logger = new Logger('AdvisoryLock');
 
@@ -8,17 +8,17 @@ export type AdvisoryLockOutcome<T> =
   | { acquired: false };
 
 /**
- * Runs `work` while holding a session-level Postgres advisory lock (#784).
+ * Runs `work` while holding a session-level Postgres advisory lock (#784, #958).
  *
- * pg_try_advisory_lock is owned by the connection that took it, so the lock
- * and its unlock must run on the same connection. A pooled query may land on
- * another connection, leaving the lock held for good. This takes one
- * QueryRunner, runs lock, work and unlock on it, and releases it at the end.
+ * pg_try_advisory_lock is owned by the connection that took it, so the lock,
+ * queries executed by `work`, and unlock must run on the same connection.
+ * The active `QueryRunner` is passed to `work(runner)` so callers can run
+ * queries via `runner.manager` / `runner.query` on the locked connection.
  */
 export async function runWithAdvisoryLock<T>(
   dataSource: DataSource,
   lockId: number,
-  work: () => Promise<T>,
+  work: (runner: QueryRunner) => Promise<T>,
 ): Promise<AdvisoryLockOutcome<T>> {
   const runner = dataSource.createQueryRunner();
   await runner.connect();
@@ -31,7 +31,7 @@ export async function runWithAdvisoryLock<T>(
       return { acquired: false };
     }
     try {
-      const result = await work();
+      const result = await work(runner);
       return { acquired: true, result };
     } finally {
       const unlock = await runner.query(
