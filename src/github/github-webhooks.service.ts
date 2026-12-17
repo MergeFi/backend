@@ -46,6 +46,12 @@ const CLOSING_KEYWORD_RE =
 const CLOSING_KEYWORD_CONTINUATION_RE =
   /^\s*,\s*(?:and\s+)?(?<repo>[\w.-]+\/[\w.-]+)?#(?<number>\d+)/i;
 
+/** A FAILED delivery is replayed at most this many times before it is left for an operator (#993). */
+export const MAX_WEBHOOK_REPLAY_ATTEMPTS = 5;
+
+/** Base replay delay in minutes; attempt n waits BASE * 2^n minutes after the last one (#993). */
+const WEBHOOK_REPLAY_BASE_DELAY_MINUTES = 1;
+
 /**
  * The outcome of processing one issue number linked from a merged PR's
  * body — tracked per-issue rather than collapsing a whole PR's several
@@ -160,6 +166,69 @@ export class GithubWebhooksService {
       return event;
     }
 
+    return this.processEvent(event, eventType, payload);
+  }
+
+  /**
+   * Re-runs processing for stored FAILED deliveries whose backoff has elapsed
+   * (#993). Each row is processed again from its stored payload, so a delivery
+   * that failed transiently can converge without GitHub redelivering it. Each
+   * replay is counted on the row; once a row has used
+   * MAX_WEBHOOK_REPLAY_ATTEMPTS it stays FAILED for an operator.
+   *
+   * Rows are handled one at a time so a failure on one does not stop the batch.
+   */
+  async replayFailedEvents(
+    batchSize = 20,
+  ): Promise<{ attempted: number; recovered: number }> {
+    const candidates = await this.webhookEventRepo
+      .createQueryBuilder('event')
+      .where('event.status = :status', { status: WebhookEventStatus.FAILED })
+      .andWhere('event.replayAttempts < :maxAttempts', {
+        maxAttempts: MAX_WEBHOOK_REPLAY_ATTEMPTS,
+      })
+      .andWhere(
+        `event.lastReplayedAt IS NULL OR event.lastReplayedAt + ` +
+          `(INTERVAL '${WEBHOOK_REPLAY_BASE_DELAY_MINUTES} minutes' * POWER(2, event.replayAttempts)) <= NOW()`,
+      )
+      .orderBy('event.receivedAt', 'ASC')
+      .limit(batchSize)
+      .getMany();
+
+    let recovered = 0;
+    for (const event of candidates) {
+      event.replayAttempts += 1;
+      event.lastReplayedAt = new Date();
+      try {
+        const saved = await this.processEvent(
+          event,
+          event.eventType,
+          event.payload,
+        );
+        if (saved.status === WebhookEventStatus.PROCESSED) {
+          recovered += 1;
+        }
+      } catch (err) {
+        this.logger.error(
+          `Replay of webhook ${event.id} could not be saved: ${(err as Error).message}`,
+        );
+      }
+    }
+    return { attempted: candidates.length, recovered };
+  }
+
+  /**
+   * Runs the business handler for a signature-verified delivery and records the
+   * outcome on `event`. Shared by the first delivery (handleEvent) and by replays
+   * of stored FAILED rows (replayFailedEvents) (#993).
+   */
+  private async processEvent(
+    event: WebhookEvent,
+    eventType: string,
+    payload: Record<string, unknown>,
+  ): Promise<WebhookEvent> {
+    // Clear a previous attempt's error so a replay that succeeds reads cleanly.
+    event.error = null;
     try {
       if (eventType === 'pull_request') {
         const outcomes = await this.handlePullRequest(
@@ -182,13 +251,13 @@ export class GithubWebhooksService {
         event.status = WebhookEventStatus.INVALID_PAYLOAD;
         event.error = err.message;
         this.logger.warn(
-          `Rejected webhook delivery ${deliveryId} — invalid payload: ${event.error}`,
+          `Rejected webhook delivery ${event.deliveryId} — invalid payload: ${event.error}`,
         );
       } else {
         event.status = WebhookEventStatus.FAILED;
         event.error = (err as Error).message;
         this.logger.error(
-          `Failed to process webhook ${deliveryId}: ${event.error}`,
+          `Failed to process webhook ${event.deliveryId}: ${event.error}`,
         );
       }
     }

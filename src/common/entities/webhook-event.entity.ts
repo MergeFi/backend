@@ -56,4 +56,12 @@ export class WebhookEvent {
 
   @Column({ type: 'timestamptz', nullable: true })
   processedAt: Date | null;
+
+  /** How many times a FAILED delivery has been replayed (#993). */
+  @Column({ default: 0 })
+  replayAttempts: number;
+
+  /** When the last replay ran; the next attempt waits exponentially longer (#993). */
+  @Column({ type: 'timestamptz', nullable: true })
+  lastReplayedAt: Date | null;
 }
