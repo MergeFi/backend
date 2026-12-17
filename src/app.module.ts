@@ -24,6 +24,9 @@ import { MaintenancePoolModule } from './maintenance-pool/maintenance-pool.modul
 import { ReputationModule } from './reputation/reputation.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { IdempotencyModule } from './common/idempotency/idempotency.module';
+import { AdminModule } from './admin/admin.module';
+import { SearchModule } from './search/search.module';
+import { ExportsModule } from './exports/exports.module';
 
 @Module({
   imports: [
@@ -67,6 +70,9 @@ import { IdempotencyModule } from './common/idempotency/idempotency.module';
     ReputationModule,
     AnalyticsModule,
     IdempotencyModule,
+    AdminModule,
+    SearchModule,
+    ExportsModule,
   ],
   controllers: [AppController],
   providers: [

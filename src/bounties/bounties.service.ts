@@ -369,7 +369,11 @@ export class BountiesService {
    * The on-chain refund and the REFUNDED write share one transaction (#796).
    * A MERGED bounty cannot be refunded (#795).
    */
-  async refund(id: string, callerUserId: string): Promise<Bounty> {
+  async refund(
+    id: string,
+    callerUserId: string,
+    options: { byAdmin?: boolean } = {},
+  ): Promise<Bounty> {
     const bounty = await this.bountyRepo.findOne({
       where: { id },
       relations: { issue: { repository: true } },
@@ -380,7 +384,7 @@ export class BountiesService {
     const isRepoMaintainer =
       !!bounty.issue?.repository?.maintainerId &&
       bounty.issue.repository.maintainerId === callerUserId;
-    if (!isSponsor && !isRepoMaintainer) {
+    if (!options.byAdmin && !isSponsor && !isRepoMaintainer) {
       throw new ForbiddenException(
         "Only the bounty sponsor or the repository's maintainer can refund this bounty",
       );
@@ -573,4 +577,62 @@ export class BountiesService {
       ),
     );
   }
+
+  /**
+   * Opens a dispute on a claimed or in-review bounty (#1014). Only the sponsor
+   * or the claimant may open one; an admin resolves it with resolveDispute.
+   */
+  async openDispute(
+    id: string,
+    callerUserId: string,
+    reason: string,
+  ): Promise<Bounty> {
+    const bounty = await this.bountyRepo.findOne({ where: { id } });
+    if (!bounty) throw new NotFoundException(`Bounty ${id} not found`);
+
+    const isSponsor = bounty.sponsorId === callerUserId;
+    const isClaimant = bounty.claimedById === callerUserId;
+    if (!isSponsor && !isClaimant) {
+      throw new ForbiddenException(
+        'Only the bounty sponsor or the claimant can dispute this bounty',
+      );
+    }
+
+    const prevStatus = bounty.status;
+    assertTransition(prevStatus, BountyStatus.DISPUTED);
+    bounty.status = BountyStatus.DISPUTED;
+    bounty.disputeReason = reason;
+    bounty.disputedAt = new Date();
+    bounty.disputeResolution = null;
+    bounty.disputeResolvedAt = null;
+    const saved = await this.bountyRepo.save(bounty);
+    this.emitStateChanged(saved, prevStatus, BountyStatus.DISPUTED);
+    return saved;
+  }
+
+  /**
+   * Admin decision on a disputed bounty (#1014). 'contributor' pays the claimant
+   * through the normal merge-and-release path; 'sponsor' refunds the sponsor.
+   */
+  async resolveDispute(
+    id: string,
+    outcome: 'contributor' | 'sponsor',
+  ): Promise<Bounty> {
+    const bounty = await this.findOne(id);
+    if (bounty.status !== BountyStatus.DISPUTED) {
+      throw new BadRequestException(
+        `Bounty ${id} is not disputed (status: ${bounty.status})`,
+      );
+    }
+
+    bounty.disputeResolution = outcome;
+    bounty.disputeResolvedAt = new Date();
+    await this.bountyRepo.save(bounty);
+
+    if (outcome === 'contributor') {
+      return this.markMergedAndRelease(id);
+    }
+    return this.refund(id, bounty.sponsorId ?? '', { byAdmin: true });
+  }
+
 }

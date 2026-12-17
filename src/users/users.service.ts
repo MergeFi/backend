@@ -221,7 +221,17 @@ export class UsersService {
    * Updates a user's roles (#959). Deduplicates role values so callers
    * cannot persist duplicate entries.
    */
-  async updateRoles(userId: string, roles: UserRole[]): Promise<PublicUserDto> {
+  async updateRoles(
+    userId: string,
+    roles: UserRole[],
+    options: { allowAdmin?: boolean } = {},
+  ): Promise<PublicUserDto> {
+    // The admin role is granted only by an administrator through the admin API (#1013).
+    if (!options.allowAdmin && roles.includes(UserRole.ADMIN)) {
+      throw new ForbiddenException(
+        'The admin role can only be granted through the admin API',
+      );
+    }
     const user = await this.findOneRaw(userId);
     user.roles = [...new Set(roles)];
     return toPublicUser(await this.userRepo.save(user));

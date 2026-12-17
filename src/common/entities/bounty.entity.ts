@@ -114,6 +114,20 @@ export class Bounty {
   @Column({ type: 'timestamptz', nullable: true })
   paidAt: Date | null;
 
+  /** Reason given by the party that opened the dispute (#1014). */
+  @Column({ type: 'varchar', length: 2000, nullable: true })
+  disputeReason: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  disputedAt: Date | null;
+
+  /** The admin's outcome: 'contributor' (paid) or 'sponsor' (refunded). */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  disputeResolution: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  disputeResolvedAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 
