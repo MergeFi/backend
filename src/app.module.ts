@@ -56,6 +56,11 @@ import { RealtimeModule } from './realtime/realtime.module';
           synchronize: env === 'development' && database.synchronize,
           logging: database.logging,
           ssl: databaseSslOptions(database.ssl, database.sslCa),
+          extra: {
+            max: database.poolSize,
+            idleTimeoutMillis: database.poolIdleTimeoutMs,
+            connectionTimeoutMillis: database.poolConnectionTimeoutMs,
+          },
           // Retry the initial connection so a database that is briefly
           // unavailable at boot (common under container orchestration) does
           // not crash the app (#1004).

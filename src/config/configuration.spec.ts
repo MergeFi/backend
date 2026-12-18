@@ -14,6 +14,9 @@ const ENV_KEYS = [
   'DATABASE_LOGGING',
   'DATABASE_SSL',
   'DATABASE_SSL_CA',
+  'DATABASE_POOL_SIZE',
+  'DATABASE_POOL_IDLE_TIMEOUT_MS',
+  'DATABASE_POOL_CONNECTION_TIMEOUT_MS',
   'JWT_SECRET',
   'GITHUB_CLIENT_ID',
   'GITHUB_CLIENT_SECRET',
@@ -56,6 +59,9 @@ describe('configuration', () => {
       logging: false,
       ssl: false,
       sslCa: '',
+      poolSize: 10,
+      poolIdleTimeoutMs: 10000,
+      poolConnectionTimeoutMs: 0,
     });
     expect(config.jwt.secret).toBe('insecure-dev-secret');
     expect(config.github.webhookSecret).toBe('');
@@ -149,6 +155,25 @@ describe('configuration', () => {
     expect(config.port).toBeNaN();
     expect(config.stellar.escrowDeadlineSeconds).toBeNaN();
     expect(config.stellar.inclusionFee).toBeNaN();
+  });
+
+  describe('database connection pool', () => {
+    it('defaults to 10 connections, pg idle timeout and no connection timeout', () => {
+      const { database } = configuration();
+      expect(database.poolSize).toBe(10);
+      expect(database.poolIdleTimeoutMs).toBe(10000);
+      expect(database.poolConnectionTimeoutMs).toBe(0);
+    });
+
+    it('reads pool size and timeouts from the environment', () => {
+      process.env.DATABASE_POOL_SIZE = '25';
+      process.env.DATABASE_POOL_IDLE_TIMEOUT_MS = '30000';
+      process.env.DATABASE_POOL_CONNECTION_TIMEOUT_MS = '5000';
+      const { database } = configuration();
+      expect(database.poolSize).toBe(25);
+      expect(database.poolIdleTimeoutMs).toBe(30000);
+      expect(database.poolConnectionTimeoutMs).toBe(5000);
+    });
   });
 
   describe('maintenancePoolContractId', () => {
