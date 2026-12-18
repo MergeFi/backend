@@ -38,9 +38,9 @@ export interface ContributorAnalyticsQuery {
 export interface PlatformSummary {
   totalBounties: number;
   /** USDC only. XLM is never summed into this headline figure; see paidOutByAsset. */
-  totalPaidOut: number;
+  totalPaidOut: string;
   /** Confirmed payouts per asset, e.g. `{ USDC: 1200, XLM: 300 }`. */
-  paidOutByAsset: Record<string, number>;
+  paidOutByAsset: Record<string, string>;
   totalRepos: number;
 }
 
@@ -155,14 +155,16 @@ export class AnalyticsService {
       this.repositoryRepo.count(),
     ]);
 
-    const paidOutByAsset: Record<string, number> = {};
+    // Amounts stay decimal strings from the database to the response. JS Number
+    // rounds sums above 2^53 and fine-grained stroop values (#981).
+    const paidOutByAsset: Record<string, string> = {};
     for (const row of paidRows) {
-      paidOutByAsset[row.asset] = Number(row.total);
+      paidOutByAsset[row.asset] = row.total;
     }
 
     return {
       totalBounties,
-      totalPaidOut: paidOutByAsset[AssetType.USDC] ?? 0,
+      totalPaidOut: paidOutByAsset[AssetType.USDC] ?? '0',
       paidOutByAsset,
       totalRepos,
     };

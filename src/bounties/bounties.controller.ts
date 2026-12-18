@@ -66,7 +66,8 @@ export class BountiesController {
 
   @ApiOperation({
     summary: 'List bounties',
-    description: 'Public endpoint, rate-limited to 1000 requests/hour.',
+    description:
+      'Public endpoint, rate-limited to 1000 requests/hour. Filters: status, difficulty, asset, repositoryId, primaryLanguage, sponsorId.',
   })
   // Public list: Lenient but protected against resource exhaustion (max 1000/hr)
   @Throttle({ long: { limit: 1000, ttl: 3600000 } })
@@ -84,6 +85,7 @@ export class BountiesController {
     @Query('repositoryId', new ParseUUIDPipe({ version: '4', optional: true }))
     repositoryId?: string,
     @Query('primaryLanguage') primaryLanguage?: string,
+    @Query('sponsorId') sponsorId?: string,
   ) {
     return this.bountiesService.list({
       status,
@@ -91,6 +93,7 @@ export class BountiesController {
       asset,
       repositoryId,
       primaryLanguage,
+      sponsorId,
     });
   }
 

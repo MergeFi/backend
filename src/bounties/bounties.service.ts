@@ -36,6 +36,7 @@ export interface ListBountiesOptions {
   asset?: AssetType;
   repositoryId?: string;
   primaryLanguage?: string;
+  sponsorId?: string;
 }
 
 /** Statuses from which the deadline sweep may expire a bounty. */
@@ -580,6 +581,11 @@ export class BountiesService {
     if (options.repositoryId) {
       qb.andWhere('issue.repositoryId = :repositoryId', {
         repositoryId: options.repositoryId,
+      });
+    }
+    if (options.sponsorId) {
+      qb.andWhere('bounty.sponsorId = :sponsorId', {
+        sponsorId: options.sponsorId,
       });
     }
     if (options.primaryLanguage) {
