@@ -20,6 +20,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler'; // Import the Throttle decorator
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { BountiesService } from './bounties.service';
 import { CreateBountyDto } from './dto/create-bounty.dto';
 import { ClaimBountyDto } from './dto/claim-bounty.dto';
@@ -35,6 +36,14 @@ import {
   ApiInternalErrorResponse,
   ApiStandardErrorResponses,
 } from '../common/swagger/api-common-responses.decorator';
+
+export class DisputeBountyDto {
+  @ApiProperty({ description: 'Why the bounty is being disputed', maxLength: 2000 })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  reason: string;
+}
 
 export class FundBountyDto {
   @ApiProperty({ description: 'Stellar public key of the funder' })
@@ -182,6 +191,25 @@ export class BountiesController {
   refund(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: Request) {
     const userId = (req.user as any).userId;
     return this.bountiesService.refund(id, userId);
+  }
+
+
+  @ApiOperation({
+    summary: 'Open a dispute on a claimed or in-review bounty',
+    description:
+      'Allowed for the sponsor or the claimant. The bounty moves to "disputed" until an admin resolves it.',
+  })
+  @ApiBearerAuth()
+  @ApiStandardErrorResponses()
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/dispute')
+  dispute(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: DisputeBountyDto,
+    @Req() req: Request,
+  ) {
+    const userId = (req.user as any).userId;
+    return this.bountiesService.openDispute(id, userId, dto.reason);
   }
 
   @ApiOperation({
