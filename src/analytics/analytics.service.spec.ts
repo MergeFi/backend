@@ -98,9 +98,6 @@ describe('AnalyticsService', () => {
   const mockRepositoryRepo = {
     count: jest.fn(),
   };
-  const mockPaymentRepo = {
-    createQueryBuilder: jest.fn(),
-  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -244,7 +241,6 @@ describe('AnalyticsService', () => {
   it('serves platformSummary from cache until invalidate', async () => {
     mockBountyRepo.count.mockResolvedValue(4);
     const queryBuilder = {
-    mockPaymentRepo.createQueryBuilder.mockReturnValue({
       select: jest.fn().mockReturnThis(),
       addSelect: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
@@ -255,7 +251,8 @@ describe('AnalyticsService', () => {
       andWhere: jest.fn().mockReturnThis(),
       groupBy: jest.fn().mockReturnThis(),
       getRawMany: jest.fn().mockResolvedValue([{ asset: 'USDC', total: '10' }]),
-    });
+    };
+    mockPaymentRepo.createQueryBuilder.mockReturnValue(queryBuilder);
     mockRepositoryRepo.count.mockResolvedValue(2);
 
     const first = await service.platformSummary();
