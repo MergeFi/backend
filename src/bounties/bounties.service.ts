@@ -414,6 +414,46 @@ export class BountiesService {
   }
 
   /**
+   * Soft-deletes a bounty (#1007). Bounties are financial/audit records —
+   * their state transitions and payment references must survive a
+   * "delete" — so this sets `deletedAt` (TypeORM's `@DeleteDateColumn`
+   * soft delete) instead of removing the row. Standard reads (`find`,
+   * `findOne`, `createQueryBuilder`) already exclude soft-deleted bounties
+   * by default, so no other call site needs to change.
+   *
+   * Restricted to the bounty's sponsor or its repository's maintainer, same
+   * as `refund`. A bounty with escrowed (LOCKED) funds cannot be deleted —
+   * it must be refunded or paid out first, so the funds are never hidden
+   * from view while still pending.
+   */
+  async remove(id: string, callerUserId: string): Promise<void> {
+    const bounty = await this.bountyRepo.findOne({
+      where: { id },
+      relations: { issue: { repository: true }, escrow: true },
+    });
+    if (!bounty) throw new NotFoundException(`Bounty ${id} not found`);
+
+    const isSponsor = bounty.sponsorId === callerUserId;
+    const isRepoMaintainer =
+      !!bounty.issue?.repository?.maintainerId &&
+      bounty.issue.repository.maintainerId === callerUserId;
+    if (!isSponsor && !isRepoMaintainer) {
+      throw new ForbiddenException(
+        "Only the bounty sponsor or the repository's maintainer can delete this bounty",
+      );
+    }
+
+    if (bounty.escrow?.status === EscrowStatus.LOCKED) {
+      throw new ConflictException(
+        'Cannot delete a bounty with escrowed funds; refund or pay it out first',
+      );
+    }
+
+    await this.bountyRepo.softDelete(id);
+    this.eventEmitter?.emit(ANALYTICS_PLATFORM_INVALIDATE_EVENT);
+  }
+
+  /**
    * Expires overdue bounties that were never merged, then returns escrowed funds.
    *
    * 1. Every expirable candidate moves to EXPIRED in one UPDATE, guarded by its

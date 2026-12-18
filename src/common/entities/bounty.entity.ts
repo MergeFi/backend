@@ -1,6 +1,7 @@
 import {
   Column,
   CreateDateColumn,
+  DeleteDateColumn,
   Entity,
   Index,
   JoinColumn,
@@ -119,4 +120,15 @@ export class Bounty {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  /**
+   * Soft-delete marker (#1007). A Bounty is a financial/audit record — state
+   * transitions and payment references must survive a "delete", so deletion
+   * sets this column instead of removing the row. TypeORM's repository
+   * `find*` methods and `createQueryBuilder` both exclude rows where this is
+   * set automatically (unless `.withDeleted()` is used), so existing reads
+   * filter soft-deleted bounties out with no call-site changes required.
+   */
+  @DeleteDateColumn({ type: 'timestamptz' })
+  deletedAt: Date | null;
 }
