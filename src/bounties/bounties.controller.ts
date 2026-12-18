@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseEnumPipe,
   ParseUUIDPipe,
@@ -176,5 +179,24 @@ export class BountiesController {
   refund(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: Request) {
     const userId = (req.user as any).userId;
     return this.bountiesService.refund(id, userId);
+  }
+
+  @ApiOperation({
+    summary: 'Delete a bounty',
+    description:
+      'Soft delete only — preserves state-transition and payment history for ' +
+      "audit purposes. Allowed for the bounty's sponsor or the repository's " +
+      'maintainer; refused while the bounty has escrowed (locked) funds.',
+  })
+  @ApiBearerAuth()
+  @ApiStandardErrorResponses()
+  @Idempotent('bounty.delete')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SPONSOR, UserRole.MAINTAINER)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(':id')
+  remove(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: Request) {
+    const userId = (req.user as any).userId;
+    return this.bountiesService.remove(id, userId);
   }
 }
