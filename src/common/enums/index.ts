@@ -2,6 +2,8 @@ export enum UserRole {
   CONTRIBUTOR = 'contributor',
   MAINTAINER = 'maintainer',
   SPONSOR = 'sponsor',
+  /** Platform administrator. Granted only through the admin API (#1013). */
+  ADMIN = 'admin',
 }
 
 export enum IssueState {
@@ -31,6 +33,8 @@ export enum BountyStatus {
   PAID = 'paid',
   REFUNDED = 'refunded',
   EXPIRED = 'expired',
+  /** A sponsor or claimant opened a dispute; an admin resolves it (#1014). */
+  DISPUTED = 'disputed',
 }
 
 export enum BountyDifficulty {

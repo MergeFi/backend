@@ -5,6 +5,7 @@ import { BountyStatus } from '../common/enums';
  *
  *   open -> funded -> claimed -> in_review -> merged -> paid
  *   (open|funded|claimed|in_review) -> refunded
+ *   (claimed|in_review) -> disputed -> (merged|refunded)
  *   (open|funded|claimed) -> expired -> refunded
  *
  * A merged bounty can never be refunded: the work was delivered and accepted (#795).
@@ -25,12 +26,17 @@ export const BOUNTY_TRANSITIONS: Record<BountyStatus, BountyStatus[]> = {
     BountyStatus.IN_REVIEW,
     BountyStatus.EXPIRED,
     BountyStatus.REFUNDED,
+    BountyStatus.DISPUTED,
   ],
   [BountyStatus.IN_REVIEW]: [
     BountyStatus.MERGED,
     BountyStatus.CLAIMED,
     BountyStatus.REFUNDED,
+    BountyStatus.DISPUTED,
   ],
+  // An admin resolves a dispute either way: for the contributor it goes to MERGED
+  // and is paid, for the sponsor it is refunded (#1014).
+  [BountyStatus.DISPUTED]: [BountyStatus.MERGED, BountyStatus.REFUNDED],
   [BountyStatus.MERGED]: [BountyStatus.PAID, BountyStatus.RELEASE_FAILED],
   [BountyStatus.RELEASE_FAILED]: [BountyStatus.MERGED, BountyStatus.REFUNDED],
   [BountyStatus.PAID]: [],

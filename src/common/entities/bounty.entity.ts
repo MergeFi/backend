@@ -1,6 +1,7 @@
 import {
   Column,
   CreateDateColumn,
+  DeleteDateColumn,
   Entity,
   Index,
   JoinColumn,
@@ -114,9 +115,34 @@ export class Bounty {
   @Column({ type: 'timestamptz', nullable: true })
   paidAt: Date | null;
 
+  /** Reason given by the party that opened the dispute (#1014). */
+  @Column({ type: 'varchar', length: 2000, nullable: true })
+  disputeReason: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  disputedAt: Date | null;
+
+  /** The admin's outcome: 'contributor' (paid) or 'sponsor' (refunded). */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  disputeResolution: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  disputeResolvedAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  /**
+   * Soft-delete marker (#1007). A Bounty is a financial/audit record — state
+   * transitions and payment references must survive a "delete", so deletion
+   * sets this column instead of removing the row. TypeORM's repository
+   * `find*` methods and `createQueryBuilder` both exclude rows where this is
+   * set automatically (unless `.withDeleted()` is used), so existing reads
+   * filter soft-deleted bounties out with no call-site changes required.
+   */
+  @DeleteDateColumn({ type: 'timestamptz' })
+  deletedAt: Date | null;
 }

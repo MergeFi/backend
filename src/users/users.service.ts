@@ -221,7 +221,17 @@ export class UsersService {
    * Updates a user's roles (#959). Deduplicates role values so callers
    * cannot persist duplicate entries.
    */
-  async updateRoles(userId: string, roles: UserRole[]): Promise<PublicUserDto> {
+  async updateRoles(
+    userId: string,
+    roles: UserRole[],
+    options: { allowAdmin?: boolean } = {},
+  ): Promise<PublicUserDto> {
+    // The admin role is granted only by an administrator through the admin API (#1013).
+    if (!options.allowAdmin && roles.includes(UserRole.ADMIN)) {
+      throw new ForbiddenException(
+        'The admin role can only be granted through the admin API',
+      );
+    }
     const user = await this.findOneRaw(userId);
     user.roles = [...new Set(roles)];
     return toPublicUser(await this.userRepo.save(user));
@@ -317,6 +327,19 @@ export class UsersService {
   async clearStellarAddress(userId: string): Promise<PublicUserDto> {
     const user = await this.findOneRaw(userId);
     user.stellarAddress = null;
+    return toPublicUser(await this.userRepo.save(user));
+  }
+
+  /**
+   * Soft-deletes an account (#995). The row is kept, `deactivatedAt` is set, and
+   * tokenVersion is bumped so every outstanding JWT is revoked.
+   */
+  async deactivate(userId: string): Promise<PublicUserDto> {
+    const user = await this.findOneRaw(userId);
+    if (!user.deactivatedAt) {
+      user.deactivatedAt = new Date();
+    }
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     return toPublicUser(await this.userRepo.save(user));
   }
 

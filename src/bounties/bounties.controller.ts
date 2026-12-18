@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseEnumPipe,
   ParseUUIDPipe,
@@ -17,6 +20,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler'; // Import the Throttle decorator
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { BountiesService } from './bounties.service';
 import { CreateBountyDto } from './dto/create-bounty.dto';
 import { ClaimBountyDto } from './dto/claim-bounty.dto';
@@ -32,6 +36,14 @@ import {
   ApiInternalErrorResponse,
   ApiStandardErrorResponses,
 } from '../common/swagger/api-common-responses.decorator';
+
+export class DisputeBountyDto {
+  @ApiProperty({ description: 'Why the bounty is being disputed', maxLength: 2000 })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  reason: string;
+}
 
 export class FundBountyDto {
   @ApiProperty({ description: 'Stellar public key of the funder' })
@@ -63,7 +75,8 @@ export class BountiesController {
 
   @ApiOperation({
     summary: 'List bounties',
-    description: 'Public endpoint, rate-limited to 1000 requests/hour.',
+    description:
+      'Public endpoint, rate-limited to 1000 requests/hour. Filters: status, difficulty, asset, repositoryId, primaryLanguage, sponsorId.',
   })
   // Public list: Lenient but protected against resource exhaustion (max 1000/hr)
   @Throttle({ long: { limit: 1000, ttl: 3600000 } })
@@ -81,6 +94,7 @@ export class BountiesController {
     @Query('repositoryId', new ParseUUIDPipe({ version: '4', optional: true }))
     repositoryId?: string,
     @Query('primaryLanguage') primaryLanguage?: string,
+    @Query('sponsorId') sponsorId?: string,
   ) {
     return this.bountiesService.list({
       status,
@@ -88,6 +102,7 @@ export class BountiesController {
       asset,
       repositoryId,
       primaryLanguage,
+      sponsorId,
     });
   }
 
@@ -176,5 +191,43 @@ export class BountiesController {
   refund(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: Request) {
     const userId = (req.user as any).userId;
     return this.bountiesService.refund(id, userId);
+  }
+
+
+  @ApiOperation({
+    summary: 'Open a dispute on a claimed or in-review bounty',
+    description:
+      'Allowed for the sponsor or the claimant. The bounty moves to "disputed" until an admin resolves it.',
+  })
+  @ApiBearerAuth()
+  @ApiStandardErrorResponses()
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/dispute')
+  dispute(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: DisputeBountyDto,
+    @Req() req: Request,
+  ) {
+    const userId = (req.user as any).userId;
+    return this.bountiesService.openDispute(id, userId, dto.reason);
+  }
+
+  @ApiOperation({
+    summary: 'Delete a bounty',
+    description:
+      'Soft delete only — preserves state-transition and payment history for ' +
+      "audit purposes. Allowed for the bounty's sponsor or the repository's " +
+      'maintainer; refused while the bounty has escrowed (locked) funds.',
+  })
+  @ApiBearerAuth()
+  @ApiStandardErrorResponses()
+  @Idempotent('bounty.delete')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.SPONSOR, UserRole.MAINTAINER)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(':id')
+  remove(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: Request) {
+    const userId = (req.user as any).userId;
+    return this.bountiesService.remove(id, userId);
   }
 }

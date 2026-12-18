@@ -49,6 +49,14 @@ interface AuthenticatedRequest extends Request<{
  */
 @Injectable()
 export class RepoScopeGuard implements CanActivate {
+  /** Definitive GitHub push/admin answers, keyed by user and repository (#985). */
+  private static readonly WRITE_CACHE_TTL_MS = 5 * 60_000;
+  private static readonly WRITE_CACHE_MAX = 5_000;
+  private readonly writeCache = new Map<
+    string,
+    { allowed: boolean; expiresAt: number }
+  >();
+
   constructor(
     private readonly reflector: Reflector,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
@@ -124,13 +132,20 @@ export class RepoScopeGuard implements CanActivate {
 
   /**
    * Asks GitHub, with the caller's own OAuth token, whether they can push to
-   * the repository. Any failure, including a missing GitHub link, is a denial.
+   * the repository. Definitive answers are cached per user and repository for
+   * five minutes, so a burst of requests costs one GitHub call (#985). A
+   * revoked grant can therefore stay allowed for up to that window. Failures
+   * are denials and are not cached, so a transient error is never remembered.
    */
   private async githubCanWrite(
     userId: string,
     owner: string,
     repo: string,
   ): Promise<boolean> {
+    const key = `${userId}:${owner}/${repo}`.toLowerCase();
+    const cached = this.writeCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.allowed;
+
     const account = await this.userRepo.manager
       .getRepository(GithubAccount)
       .createQueryBuilder('account')
@@ -138,13 +153,28 @@ export class RepoScopeGuard implements CanActivate {
       .where('account.userId = :userId', { userId })
       .getOne();
     if (!account?.accessToken) return false;
+
+    let allowed: boolean;
     try {
       const octokit = new Octokit({ auth: account.accessToken });
       const { data } = await octokit.repos.get({ owner, repo });
-      return Boolean(data.permissions?.push || data.permissions?.admin);
+      allowed = Boolean(data.permissions?.push || data.permissions?.admin);
     } catch {
       return false;
     }
+    this.rememberWriteAccess(key, allowed);
+    return allowed;
+  }
+
+  private rememberWriteAccess(key: string, allowed: boolean): void {
+    if (this.writeCache.size >= RepoScopeGuard.WRITE_CACHE_MAX) {
+      const oldest = this.writeCache.keys().next().value;
+      if (oldest !== undefined) this.writeCache.delete(oldest);
+    }
+    this.writeCache.set(key, {
+      allowed,
+      expiresAt: Date.now() + RepoScopeGuard.WRITE_CACHE_TTL_MS,
+    });
   }
 
   /** Exact `owner/repo` entries from `GITHUB_SYNC_ALLOWED_REPOS`. */

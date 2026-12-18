@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { TeamsService } from './teams.service';
 import { CreateTeamDto, UpdateTeamSplitsDto } from './dto/create-team.dto';
 import { Idempotent } from '../common/idempotency/idempotent.decorator';
@@ -40,6 +41,7 @@ export class TeamsController {
   @ApiStandardErrorResponses()
   @Idempotent('team.create')
   @Post()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.MAINTAINER, UserRole.SPONSOR)
   create(@Body() dto: CreateTeamDto, @CurrentUser() user: AuthenticatedUser) {
@@ -60,6 +62,7 @@ export class TeamsController {
   @ApiStandardErrorResponses()
   @Idempotent('team.updateSplits')
   @Patch(':id/splits')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.MAINTAINER, UserRole.SPONSOR)
   updateSplits(

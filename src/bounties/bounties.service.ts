@@ -36,6 +36,7 @@ export interface ListBountiesOptions {
   asset?: AssetType;
   repositoryId?: string;
   primaryLanguage?: string;
+  sponsorId?: string;
 }
 
 /** Statuses from which the deadline sweep may expire a bounty. */
@@ -369,7 +370,11 @@ export class BountiesService {
    * The on-chain refund and the REFUNDED write share one transaction (#796).
    * A MERGED bounty cannot be refunded (#795).
    */
-  async refund(id: string, callerUserId: string): Promise<Bounty> {
+  async refund(
+    id: string,
+    callerUserId: string,
+    options: { byAdmin?: boolean } = {},
+  ): Promise<Bounty> {
     const bounty = await this.bountyRepo.findOne({
       where: { id },
       relations: { issue: { repository: true } },
@@ -380,7 +385,7 @@ export class BountiesService {
     const isRepoMaintainer =
       !!bounty.issue?.repository?.maintainerId &&
       bounty.issue.repository.maintainerId === callerUserId;
-    if (!isSponsor && !isRepoMaintainer) {
+    if (!options.byAdmin && !isSponsor && !isRepoMaintainer) {
       throw new ForbiddenException(
         "Only the bounty sponsor or the repository's maintainer can refund this bounty",
       );
@@ -411,6 +416,46 @@ export class BountiesService {
     });
     this.emitStateChanged(refunded, bounty.status, BountyStatus.REFUNDED);
     return refunded;
+  }
+
+  /**
+   * Soft-deletes a bounty (#1007). Bounties are financial/audit records —
+   * their state transitions and payment references must survive a
+   * "delete" — so this sets `deletedAt` (TypeORM's `@DeleteDateColumn`
+   * soft delete) instead of removing the row. Standard reads (`find`,
+   * `findOne`, `createQueryBuilder`) already exclude soft-deleted bounties
+   * by default, so no other call site needs to change.
+   *
+   * Restricted to the bounty's sponsor or its repository's maintainer, same
+   * as `refund`. A bounty with escrowed (LOCKED) funds cannot be deleted —
+   * it must be refunded or paid out first, so the funds are never hidden
+   * from view while still pending.
+   */
+  async remove(id: string, callerUserId: string): Promise<void> {
+    const bounty = await this.bountyRepo.findOne({
+      where: { id },
+      relations: { issue: { repository: true }, escrow: true },
+    });
+    if (!bounty) throw new NotFoundException(`Bounty ${id} not found`);
+
+    const isSponsor = bounty.sponsorId === callerUserId;
+    const isRepoMaintainer =
+      !!bounty.issue?.repository?.maintainerId &&
+      bounty.issue.repository.maintainerId === callerUserId;
+    if (!isSponsor && !isRepoMaintainer) {
+      throw new ForbiddenException(
+        "Only the bounty sponsor or the repository's maintainer can delete this bounty",
+      );
+    }
+
+    if (bounty.escrow?.status === EscrowStatus.LOCKED) {
+      throw new ConflictException(
+        'Cannot delete a bounty with escrowed funds; refund or pay it out first',
+      );
+    }
+
+    await this.bountyRepo.softDelete(id);
+    this.eventEmitter?.emit(ANALYTICS_PLATFORM_INVALIDATE_EVENT);
   }
 
   /**
@@ -542,6 +587,11 @@ export class BountiesService {
         repositoryId: options.repositoryId,
       });
     }
+    if (options.sponsorId) {
+      qb.andWhere('bounty.sponsorId = :sponsorId', {
+        sponsorId: options.sponsorId,
+      });
+    }
     if (options.primaryLanguage) {
       qb.andWhere('repository.primaryLanguage = :primaryLanguage', {
         primaryLanguage: options.primaryLanguage,
@@ -573,4 +623,62 @@ export class BountiesService {
       ),
     );
   }
+
+  /**
+   * Opens a dispute on a claimed or in-review bounty (#1014). Only the sponsor
+   * or the claimant may open one; an admin resolves it with resolveDispute.
+   */
+  async openDispute(
+    id: string,
+    callerUserId: string,
+    reason: string,
+  ): Promise<Bounty> {
+    const bounty = await this.bountyRepo.findOne({ where: { id } });
+    if (!bounty) throw new NotFoundException(`Bounty ${id} not found`);
+
+    const isSponsor = bounty.sponsorId === callerUserId;
+    const isClaimant = bounty.claimedById === callerUserId;
+    if (!isSponsor && !isClaimant) {
+      throw new ForbiddenException(
+        'Only the bounty sponsor or the claimant can dispute this bounty',
+      );
+    }
+
+    const prevStatus = bounty.status;
+    assertTransition(prevStatus, BountyStatus.DISPUTED);
+    bounty.status = BountyStatus.DISPUTED;
+    bounty.disputeReason = reason;
+    bounty.disputedAt = new Date();
+    bounty.disputeResolution = null;
+    bounty.disputeResolvedAt = null;
+    const saved = await this.bountyRepo.save(bounty);
+    this.emitStateChanged(saved, prevStatus, BountyStatus.DISPUTED);
+    return saved;
+  }
+
+  /**
+   * Admin decision on a disputed bounty (#1014). 'contributor' pays the claimant
+   * through the normal merge-and-release path; 'sponsor' refunds the sponsor.
+   */
+  async resolveDispute(
+    id: string,
+    outcome: 'contributor' | 'sponsor',
+  ): Promise<Bounty> {
+    const bounty = await this.findOne(id);
+    if (bounty.status !== BountyStatus.DISPUTED) {
+      throw new BadRequestException(
+        `Bounty ${id} is not disputed (status: ${bounty.status})`,
+      );
+    }
+
+    bounty.disputeResolution = outcome;
+    bounty.disputeResolvedAt = new Date();
+    await this.bountyRepo.save(bounty);
+
+    if (outcome === 'contributor') {
+      return this.markMergedAndRelease(id);
+    }
+    return this.refund(id, bounty.sponsorId ?? '', { byAdmin: true });
+  }
+
 }
