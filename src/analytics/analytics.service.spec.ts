@@ -203,6 +203,7 @@ describe('AnalyticsService', () => {
       select: jest.fn().mockReturnThis(),
       addSelect: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
       groupBy: jest.fn().mockReturnThis(),
       getRawMany: jest.fn().mockResolvedValue([
         { asset: 'USDC', total: '10' },
@@ -218,8 +219,8 @@ describe('AnalyticsService', () => {
       status: 'confirmed',
     });
     expect(qb.groupBy).toHaveBeenCalledWith('payment.asset');
-    expect(summary.totalPaidOut).toBe(10);
-    expect(summary.paidOutByAsset).toEqual({ USDC: 10, XLM: 500 });
+    expect(summary.totalPaidOut).toBe('10');
+    expect(summary.paidOutByAsset).toEqual({ USDC: '10', XLM: '500' });
   });
 
   it('reports totalPaidOut as 0 when there are no USDC payments', async () => {
@@ -228,6 +229,7 @@ describe('AnalyticsService', () => {
       select: jest.fn().mockReturnThis(),
       addSelect: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
       groupBy: jest.fn().mockReturnThis(),
       getRawMany: jest.fn().mockResolvedValue([]),
     });
@@ -235,7 +237,7 @@ describe('AnalyticsService', () => {
 
     const summary = await service.platformSummary();
 
-    expect(summary.totalPaidOut).toBe(0);
+    expect(summary.totalPaidOut).toBe('0');
     expect(summary.paidOutByAsset).toEqual({});
   });
 
@@ -250,6 +252,7 @@ describe('AnalyticsService', () => {
       getRawOne: jest.fn().mockResolvedValue({ total: '10' }),
     };
     mockPaymentRepo.createQueryBuilder.mockReturnValue(queryBuilder);
+      andWhere: jest.fn().mockReturnThis(),
       groupBy: jest.fn().mockReturnThis(),
       getRawMany: jest.fn().mockResolvedValue([{ asset: 'USDC', total: '10' }]),
     });

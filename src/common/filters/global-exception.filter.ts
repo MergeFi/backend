@@ -61,8 +61,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     // Log the route template, never the raw URL. originalUrl carries the query
     // string, which on the OAuth callback and handoff routes holds single-use
     // codes (#804). Fall back to the path without its query string.
+    // A matched route logs its template. An unmatched request has no template,
+    // so its raw path is attacker-controlled: cap it and strip line breaks so it
+    // cannot run on or forge log lines (#984).
+    const rawPath = request.path ?? (request.url ?? '').split('?')[0];
     const path =
-      request.route?.path ?? request.path ?? (request.url ?? '').split('?')[0];
+      request.route?.path ??
+      `<unmatched> ${rawPath.replace(/[\r\n\t]/g, ' ').slice(0, 200)}`;
     const context = `${request.method} ${path}`;
 
     if (isSafeClientError) {
