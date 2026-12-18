@@ -52,6 +52,11 @@ import { IdempotencyModule } from './common/idempotency/idempotency.module';
           synchronize: env === 'development' && database.synchronize,
           logging: database.logging,
           ssl: databaseSslOptions(database.ssl, database.sslCa),
+          // Retry the initial connection so a database that is briefly
+          // unavailable at boot (common under container orchestration) does
+          // not crash the app (#1004).
+          retryAttempts: 10,
+          retryDelay: 3000,
         };
       },
     }),
