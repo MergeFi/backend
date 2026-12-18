@@ -11,6 +11,7 @@ import { assertRequiredConfig } from './config/validate-required-config';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { resolveLogLevels, startupMessage } from './config/log-levels';
 import { swaggerBasicAuth } from './common/swagger/swagger-basic-auth';
+import { requestIdMiddleware } from './common/middleware/request-id.middleware';
 
 /** Builds Helmet middleware options tailored for the API & Swagger UI (#960). */
 export function buildHelmetOptions(
@@ -77,6 +78,8 @@ export async function bootstrap() {
   const logLevel = configService.get('logLevel', { infer: true });
   app.useLogger(resolveLogLevels(logLevel || 'log'));
 
+  // Gives every request an X-Request-ID so logs and reports can be correlated (#1001).
+  app.use(requestIdMiddleware);
   app.use(helmet(buildHelmetOptions(isProduction)));
   // CORS_ALLOWED_ORIGINS (comma-separated) supports multiple origins and
   // *.suffix patterns for preview deployments. FRONTEND_URL is kept as a
@@ -86,6 +89,8 @@ export async function bootstrap() {
       configService.get('corsAllowedOrigins', { infer: true }),
     ),
     credentials: true,
+    // Lets browser clients read the request ID from responses (#1001).
+    exposedHeaders: ['X-Request-ID'],
   });
   app.setGlobalPrefix('api', { exclude: ['/'] });
   app.useGlobalPipes(
