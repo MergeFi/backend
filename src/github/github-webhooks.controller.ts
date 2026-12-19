@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { GithubWebhooksService } from './github-webhooks.service';
 
@@ -16,6 +17,10 @@ interface RawBodyRequest extends Request {
 }
 
 @ApiExcludeController()
+// Deliveries come from GitHub's egress IPs, so the per-IP global throttle would
+// reject a busy organisation's traffic with 429 (#769). Access is gated by the
+// HMAC signature check below instead.
+@SkipThrottle()
 @Controller('github/webhooks')
 export class GithubWebhooksController {
   private readonly logger = new Logger(GithubWebhooksController.name);
