@@ -70,6 +70,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       `<unmatched> ${rawPath.replace(/[\r\n\t]/g, ' ').slice(0, 200)}`;
     const context = `${request.method} ${path}`;
 
+    const code = errorCodeForStatus(status);
+
     if (isSafeClientError) {
       // Still worth a log line (helps correlate client-reported issues to
       // requests), but at warn — this is expected application behavior,
@@ -80,10 +82,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       if (status === tooManyRequestsStatus) {
         response
           .status(status)
-          .json(normaliseThrottledResponse(response, exception.getResponse()));
+          .json(
+            withErrorCode(
+              normaliseThrottledResponse(response, exception.getResponse()),
+              status,
+              code,
+            ),
+          );
         return;
       }
-      response.status(status).json(exception.getResponse());
+      response.status(status).json(withErrorCode(exception.getResponse(), status, code));
       return;
     }
 
@@ -94,6 +102,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     response.status(status).json({
       statusCode: status,
+      code,
       message:
         'An unexpected error occurred. Please contact support with this reference ID.',
       errorId,
@@ -135,4 +144,42 @@ function normaliseThrottledResponse(
     };
   }
   return body;
+}
+
+/**
+ * Stable, machine-readable code for each HTTP status (#980). Clients should
+ * branch on `code` rather than parsing the human-readable `message`.
+ */
+const ERROR_CODES: Record<number, string> = {
+  400: 'BAD_REQUEST',
+  401: 'UNAUTHORIZED',
+  403: 'FORBIDDEN',
+  404: 'NOT_FOUND',
+  409: 'CONFLICT',
+  422: 'UNPROCESSABLE_ENTITY',
+  429: 'RATE_LIMITED',
+  500: 'INTERNAL_ERROR',
+};
+
+function errorCodeForStatus(status: number): string {
+  return ERROR_CODES[status] ?? (status >= 500 ? 'INTERNAL_ERROR' : `HTTP_${status}`);
+}
+
+/**
+ * Adds `code` to a client-facing error body without removing or renaming any
+ * existing field. A string body is wrapped in the standard Nest error shape.
+ * A body that already sets `code` is left as it is.
+ */
+function withErrorCode(
+  body: string | object,
+  status: number,
+  code: string,
+): object {
+  if (typeof body === 'string') {
+    return { statusCode: status, message: body, code };
+  }
+  if ('code' in body) {
+    return body;
+  }
+  return { ...body, code };
 }
