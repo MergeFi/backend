@@ -48,8 +48,15 @@ export class TeamsController {
     return this.teamsService.create(dto, user.userId);
   }
 
-  @ApiOperation({ summary: 'Get a team and its current member splits' })
+  @ApiOperation({
+    summary: 'Get a team and its current member splits',
+    description:
+      'Requires authentication: member user ids and payout percentages are not public (#740).',
+  })
+  @ApiBearerAuth()
+  @ApiStandardErrorResponses()
   @Get(':id')
+  @UseGuards(JwtAuthGuard)
   findOne(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.teamsService.findOne(id);
   }
