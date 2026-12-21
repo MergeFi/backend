@@ -27,6 +27,7 @@ export class GithubWebhooksController {
 
   constructor(private readonly webhooksService: GithubWebhooksService) {}
 
+  @SkipThrottle()
   @Post()
   @HttpCode(202)
   async handle(
