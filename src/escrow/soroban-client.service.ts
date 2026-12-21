@@ -17,6 +17,59 @@ import { AppConfig } from '../config/configuration';
 
 /** Transaction time bound set on every invocation (`setTimeout`), in seconds. */
 export const SOROBAN_TX_TIMEOUT_SECONDS = 60;
+
+/** Number of consecutive RPC failures before the circuit opens (#1006). */
+export const CIRCUIT_BREAKER_THRESHOLD = 5;
+/** How long the circuit stays open before allowing a single probe, in ms. */
+export const CIRCUIT_BREAKER_RESET_MS = 30_000;
+
+export class SorobanCircuitOpenError extends Error {
+  constructor() {
+    super(
+      'Soroban RPC circuit breaker is open — too many consecutive failures; try again later',
+    );
+    this.name = 'SorobanCircuitOpenError';
+  }
+}
+
+type CircuitState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+
+/**
+ * Counts consecutive RPC failures and opens after {@link CIRCUIT_BREAKER_THRESHOLD}
+ * of them, refusing further calls until {@link CIRCUIT_BREAKER_RESET_MS} has
+ * elapsed (#1006). After the cooldown a single probe is allowed (HALF_OPEN);
+ * success closes the circuit, failure restarts the cooldown.
+ */
+export class SorobanCircuitBreaker {
+  private state: CircuitState = 'CLOSED';
+  private failures = 0;
+  private openedAt = 0;
+
+  check(): void {
+    if (this.state === 'CLOSED') return;
+    if (this.state === 'OPEN') {
+      if (Date.now() - this.openedAt >= CIRCUIT_BREAKER_RESET_MS) {
+        this.state = 'HALF_OPEN';
+        return;
+      }
+      throw new SorobanCircuitOpenError();
+    }
+    // HALF_OPEN: allow the probe through
+  }
+
+  onSuccess(): void {
+    this.failures = 0;
+    this.state = 'CLOSED';
+  }
+
+  onFailure(): void {
+    this.failures += 1;
+    if (this.state === 'HALF_OPEN' || this.failures >= CIRCUIT_BREAKER_THRESHOLD) {
+      this.state = 'OPEN';
+      this.openedAt = Date.now();
+    }
+  }
+}
 const POLL_DELAY_MS = 2000;
 const SUBMISSION_RETRY_DELAY_MS = 1000;
 const SUBMISSION_RETRIES = 3;
@@ -176,6 +229,7 @@ export class SorobanClientService {
   private readonly server: rpc.Server;
   private readonly networkPassphrase: string;
   private readonly stellar: AppConfig['stellar'];
+  private readonly circuitBreaker = new SorobanCircuitBreaker();
 
   constructor(private readonly configService: ConfigService<AppConfig, true>) {
     this.stellar = this.configService.get('stellar', { infer: true });
@@ -293,6 +347,8 @@ export class SorobanClientService {
       );
     }
 
+    this.circuitBreaker.check();
+
     const contract = this.getContract(opts.contractId);
     const scArgs = args.map((arg) => this.toScVal(arg));
     for (let feeAttempt = 0; ; feeAttempt++) {
@@ -304,7 +360,14 @@ export class SorobanClientService {
         `Submitting Soroban "${method}" with inclusion fee ${inclusionFee} stroops`,
       );
 
-      const account = await this.server.getAccount(keypair.publicKey());
+      let account: Awaited<ReturnType<typeof this.server.getAccount>>;
+      try {
+        account = await this.server.getAccount(keypair.publicKey());
+      } catch (error) {
+        this.circuitBreaker.onFailure();
+        throw error;
+      }
+
       const tx = new TransactionBuilder(account, {
         fee: String(inclusionFee),
         networkPassphrase: this.networkPassphrase,
@@ -313,8 +376,15 @@ export class SorobanClientService {
         .setTimeout(SOROBAN_TX_TIMEOUT_SECONDS)
         .build();
 
-      const simulated = await this.server.simulateTransaction(tx);
+      let simulated: Awaited<ReturnType<typeof this.server.simulateTransaction>>;
+      try {
+        simulated = await this.server.simulateTransaction(tx);
+      } catch (error) {
+        this.circuitBreaker.onFailure();
+        throw error;
+      }
       if (rpc.Api.isSimulationError(simulated)) {
+        this.circuitBreaker.onFailure();
         throw new Error(`Soroban simulation failed: ${simulated.error}`);
       }
 
@@ -330,6 +400,7 @@ export class SorobanClientService {
           !(error instanceof SorobanPendingError) ||
           feeAttempt >= INCLUSION_FEE_BUMP_RETRIES
         ) {
+          this.circuitBreaker.onFailure();
           throw error;
         }
         this.logger.warn(
@@ -339,11 +410,13 @@ export class SorobanClientService {
       }
 
       if (result.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+        this.circuitBreaker.onFailure();
         throw new Error(
           `Soroban transaction ${send.hash} did not succeed on-chain (status: ${result.status})`,
         );
       }
 
+      this.circuitBreaker.onSuccess();
       return {
         txHash: send.hash,
         ledger: 'ledger' in result ? (result.ledger ?? null) : null,
@@ -442,8 +515,16 @@ export class SorobanClientService {
       return undefined;
     }
 
+    this.circuitBreaker.check();
+
     const contract = this.getContract(opts.contractId);
-    const account = await this.server.getAccount(keypair.publicKey());
+    let account: Awaited<ReturnType<typeof this.server.getAccount>>;
+    try {
+      account = await this.server.getAccount(keypair.publicKey());
+    } catch (error) {
+      this.circuitBreaker.onFailure();
+      throw error;
+    }
     const tx = new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: this.networkPassphrase,
@@ -454,10 +535,18 @@ export class SorobanClientService {
       .setTimeout(SOROBAN_TX_TIMEOUT_SECONDS)
       .build();
 
-    const simulated = await this.server.simulateTransaction(tx);
+    let simulated: Awaited<ReturnType<typeof this.server.simulateTransaction>>;
+    try {
+      simulated = await this.server.simulateTransaction(tx);
+    } catch (error) {
+      this.circuitBreaker.onFailure();
+      throw error;
+    }
     if (rpc.Api.isSimulationError(simulated)) {
+      this.circuitBreaker.onFailure();
       throw new Error(`Soroban simulation failed: ${simulated.error}`);
     }
+    this.circuitBreaker.onSuccess();
     const retval = simulated.result?.retval;
     return retval ? (scValToNative(retval) ?? null) : null;
   }
