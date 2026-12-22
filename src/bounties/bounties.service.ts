@@ -35,6 +35,7 @@ export interface ListBountiesOptions {
   difficulty?: BountyDifficulty;
   asset?: AssetType;
   repositoryId?: string;
+  sponsorId?: string;
   primaryLanguage?: string;
   sponsorId?: string;
 }

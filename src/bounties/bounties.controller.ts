@@ -93,6 +93,8 @@ export class BountiesController {
     asset?: AssetType,
     @Query('repositoryId', new ParseUUIDPipe({ version: '4', optional: true }))
     repositoryId?: string,
+    @Query('sponsorId', new ParseUUIDPipe({ version: '4', optional: true }))
+    sponsorId?: string,
     @Query('primaryLanguage') primaryLanguage?: string,
     @Query('sponsorId') sponsorId?: string,
   ) {
@@ -101,6 +103,7 @@ export class BountiesController {
       difficulty,
       asset,
       repositoryId,
+      sponsorId,
       primaryLanguage,
       sponsorId,
     });
