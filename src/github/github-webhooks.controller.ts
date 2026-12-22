@@ -28,6 +28,7 @@ export class GithubWebhooksController {
   constructor(private readonly webhooksService: GithubWebhooksService) {}
 
   @Post()
+  @SkipThrottle()
   @HttpCode(202)
   async handle(
     @Req() req: RawBodyRequest,
