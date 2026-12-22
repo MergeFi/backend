@@ -601,6 +601,32 @@ export class BountiesService {
     return qb.getMany();
   }
 
+  async search(query: string, limit = 25): Promise<Bounty[]> {
+    const trimmed = String(query || '').trim();
+    if (!trimmed) {
+      throw new BadRequestException('Search query "q" must not be empty');
+    }
+
+    const escaped = trimmed.replace(/[\\%_]/g, '\\$&');
+    const pattern = `%${escaped}%`;
+    const safeLimit = Math.min(Math.max(Math.floor(limit) || 25, 1), 100);
+
+    return this.bountyRepo
+      .createQueryBuilder('bounty')
+      .leftJoinAndSelect('bounty.issue', 'issue')
+      .leftJoinAndSelect('issue.repository', 'repository')
+      .leftJoinAndSelect('bounty.claimedBy', 'claimedBy')
+      .leftJoinAndSelect('bounty.team', 'team')
+      .leftJoinAndSelect('team.splits', 'splits')
+      .where(
+        `(issue.title ILIKE :pattern ESCAPE '\\' OR COALESCE(issue.body, '') ILIKE :pattern ESCAPE '\\' OR repository.name ILIKE :pattern ESCAPE '\\' OR repository.fullName ILIKE :pattern ESCAPE '\\' OR repository.owner ILIKE :pattern ESCAPE '\\')`,
+        { pattern },
+      )
+      .orderBy('bounty.createdAt', 'DESC')
+      .limit(safeLimit)
+      .getMany();
+  }
+
   /**
    * Not implemented yet (#253, #533). This used to resolve
    * `{ id, status: 'approved' }` without reading or writing anything, so the

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -104,6 +105,25 @@ export class BountiesController {
       primaryLanguage,
       sponsorId,
     });
+  }
+
+  @ApiOperation({
+    summary: 'Search bounties across issue titles and repository names',
+    description: 'Public endpoint, rate-limited to 1000 requests/hour.',
+  })
+  @Throttle({ long: { limit: 1000, ttl: 3600000 } })
+  @Get('search')
+  search(@Query('q') q?: string, @Query('limit') limitRaw?: string) {
+    const trimmed = typeof q === 'string' ? q.trim() : '';
+    if (!trimmed) {
+      throw new BadRequestException('Search query "q" must not be empty');
+    }
+    const parsed = limitRaw !== undefined ? Number(limitRaw) : 25;
+    const limit =
+      Number.isFinite(parsed) && parsed >= 1
+        ? Math.min(Math.floor(parsed), 100)
+        : 25;
+    return this.bountiesService.search(trimmed, limit);
   }
 
   @ApiOperation({ summary: 'Get a bounty by id' })
